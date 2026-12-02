@@ -134,23 +134,34 @@ jobs:
         run: |
           Install-Module -Name Pester -MinimumVersion 5.3.0 -Force -SkipPublisherCheck -Scope CurrentUser
 
-      # Versions come from the Import-DscResource lines (keep equal to Initialize-DscNode.psd1).
-      - name: Install the DSC modules imported by CfgAppSql
+      # The scripts under test are named in tests/*.Compile.Tests.ps1 (Get-CompileSkipReason line); the
+      # module versions come from their Import-DscResource lines (keep equal to Initialize-DscNode.psd1).
+      - name: Install the DSC modules imported by the scripts under test
         shell: powershell
         run: |
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-          $script = Get-Content -LiteralPath ./scripts/sql/CfgAppSql.ps1 -Raw
-          $modules = [regex]::Matches($script, '(?m)^\s*Import-DscResource\s+-ModuleName\s+(?<n>\S+)\s+-ModuleVersion\s+(?<v>\S+)')
-          if ($modules.Count -eq 0) { throw 'No Import-DscResource line found in CfgAppSql.ps1' }
+          $scripts = Get-ChildItem ./tests -Filter '*.Compile.Tests.ps1' | ForEach-Object {
+            $m = [regex]::Match((Get-Content -LiteralPath $_.FullName -Raw), "Get-CompileSkipReason[^\r\n]*'(?<p>scripts/[\w/.-]+\.ps1)'")
+            if (-not $m.Success) { throw "No script under test (Get-CompileSkipReason ... 'scripts/...ps1') found in $($_.Name)" }
+            $m.Groups['p'].Value
+          } | Sort-Object -Unique
+          if (-not $scripts) { throw 'No script under test found in tests/*.Compile.Tests.ps1' }
+          $modules = foreach ($script in $scripts) {
+            Write-Host "Script under test: $script"
+            $found = [regex]::Matches((Get-Content -LiteralPath $script -Raw), '(?m)^\s*Import-DscResource\s+-ModuleName\s+(?<n>\S+)\s+-ModuleVersion\s+(?<v>\S+)')
+            if ($found.Count -eq 0) { throw "No Import-DscResource line found in $script" }
+            foreach ($m in $found) { [pscustomobject]@{ Name = $m.Groups['n'].Value; Version = $m.Groups['v'].Value } }
+          }
+          $modules = $modules | Sort-Object Name, Version -Unique
+          $conflicts = $modules | Group-Object Name | Where-Object Count -gt 1
+          if ($conflicts) { throw "Several versions requested for: $($conflicts.Name -join ', ')" }
           foreach ($m in $modules) {
-            $name = $m.Groups['n'].Value
-            $version = $m.Groups['v'].Value
-            Write-Host "Installing $name $version"
-            Install-Module -Name $name -RequiredVersion $version -Force -SkipPublisherCheck -AllowClobber -Scope AllUsers
+            Write-Host "Installing $($m.Name) $($m.Version)"
+            Install-Module -Name $m.Name -RequiredVersion $m.Version -Force -SkipPublisherCheck -AllowClobber -Scope AllUsers
           }
 
       # Fail when nothing ran: the compile tests skip (not fail) on a missing prerequisite.
-      - name: Compile CfgAppSql and check the MOF
+      - name: Compile the configurations and check the MOF
         shell: powershell
         run: |
           $psv = $PSVersionTable.PSVersion
@@ -158,9 +169,8 @@ jobs:
           if ($psv.Major -ne 5) { throw "Expected Windows PowerShell 5.1, got $psv" }
           Import-Module Pester -MinimumVersion 5.3.0 -Force
           $config = New-PesterConfiguration
-          $config.Run.Path = './tests/CfgAppSql.Compile.Tests.ps1'
+          $config.Run.Path = @(Get-ChildItem ./tests -Filter '*.Compile.Tests.ps1' | ForEach-Object { $_.FullName })
           $config.Run.PassThru = $true
-          $config.Filter.Tag = @('Compile')
           $config.TestResult.Enabled = $true
           $config.TestResult.OutputPath = './compile-results.xml'
           $config.Output.Verbosity = 'Detailed'

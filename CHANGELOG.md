@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a compilation test for `CfgAppSwm` in the CI (#125)
+  - New `tests/CfgAppSwm.Compile.Tests.ps1`, same approach as `CfgAppSql` (dummy secrets and throw-away
+    certificates in a temporary folder, no real secret): it compiles `CfgAppSwm.ps1` with and without
+    `NonNodeData.SWM.SslCertificateName`, then checks the MOF: expected resources, `DependsOn` in installation
+    order, the SSL certificate resources present only when the certificate is configured, the completion
+    marker `[Log]MIDDLEWARE_SWM_Completed` read by `CfgAppSps`, every credential and the farm secrets
+    encrypted, no clear-text password.
+  - The helpers shared by the compilation tests move to `tests/CompileTestHelpers.ps1` (the `CfgAppSql`
+    test uses them, same checks). The `compile` job now runs every `tests/*.Compile.Tests.ps1` and installs
+    the DSC modules read from the `Import-DscResource` lines of the scripts they compile: adding a script
+    needs no workflow change. The wiki describes both tests.
+
 - Add a CI workflow that runs the Pester tests and compiles `CfgAppSql` on pull requests (#121)
   - New `.github/workflows/pester.yml` (pull requests on `main` touching `scripts/**` or `tests/**`, Windows
     runner, Pester 5.3+, results published as a check run and an artifact), same model as the other luigilink

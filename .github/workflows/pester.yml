@@ -134,15 +134,17 @@ jobs:
         run: |
           Install-Module -Name Pester -MinimumVersion 5.3.0 -Force -SkipPublisherCheck -Scope CurrentUser
 
-      # The scripts under test are the 'scripts/...ps1' paths named in tests/*.Compile.Tests.ps1; the
+      # The scripts under test are named in tests/*.Compile.Tests.ps1 (Get-CompileSkipReason line); the
       # module versions come from their Import-DscResource lines (keep equal to Initialize-DscNode.psd1).
       - name: Install the DSC modules imported by the scripts under test
         shell: powershell
         run: |
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-          $scripts = Get-ChildItem ./tests -Filter '*.Compile.Tests.ps1' |
-            ForEach-Object { [regex]::Matches((Get-Content -LiteralPath $_.FullName -Raw), "scripts/[\w/.-]+\.ps1").Value } |
-            Sort-Object -Unique
+          $scripts = Get-ChildItem ./tests -Filter '*.Compile.Tests.ps1' | ForEach-Object {
+            $m = [regex]::Match((Get-Content -LiteralPath $_.FullName -Raw), "Get-CompileSkipReason[^\r\n]*'(?<p>scripts/[\w/.-]+\.ps1)'")
+            if (-not $m.Success) { throw "No script under test (Get-CompileSkipReason ... 'scripts/...ps1') found in $($_.Name)" }
+            $m.Groups['p'].Value
+          } | Sort-Object -Unique
           if (-not $scripts) { throw 'No script under test found in tests/*.Compile.Tests.ps1' }
           $modules = foreach ($script in $scripts) {
             Write-Host "Script under test: $script"
@@ -169,7 +171,6 @@ jobs:
           $config = New-PesterConfiguration
           $config.Run.Path = @(Get-ChildItem ./tests -Filter '*.Compile.Tests.ps1' | ForEach-Object { $_.FullName })
           $config.Run.PassThru = $true
-          $config.Filter.Tag = @('Compile')
           $config.TestResult.Enabled = $true
           $config.TestResult.OutputPath = './compile-results.xml'
           $config.Output.Verbosity = 'Detailed'

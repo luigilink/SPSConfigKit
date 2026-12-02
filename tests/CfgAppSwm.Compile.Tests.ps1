@@ -31,13 +31,14 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     function Invoke-SwmCompile {
       param([string] $Name, [bool] $SslCertificate)
       $transform = {
-        param([string] $Text)
+        param([string] $Text, [bool] $SslCertificate)
         if (-not $SslCertificate) {
           $Text = Edit-Text $Text '(?m)^[ \t]*SslCertificateName[ \t]*=.*\n' ''
         }
         return $Text
       }
-      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name -Transform $transform
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
+        -Transform $transform -TransformArgument @{ SslCertificate = $SslCertificate }
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
     }
   }
@@ -122,10 +123,20 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
     }
 
-    It 'binds the SSL certificate thumbprint, not the error placeholder' {
-      $text = Get-Content -LiteralPath $script:MofFile -Raw
-      $text | Should -Match $script:Env.Thumbprint['SharePointWorkflow']
-      $text | Should -Not -Match '"0{40}"'
+    It 'binds the SSL certificate thumbprint in the import and in the Workflow Manager binding' {
+      $thumbprint = $script:Env.Thumbprint['SharePointWorkflow']
+      $thumbprint | Should -Match '^[0-9A-F]{40}$'
+      foreach ($id in '[PfxImport]MIDDLEWARE_SWMSslCertificateImport', '[Script]MIDDLEWARE_SWMSetSslCertificate') {
+        $block = ($script:Resources | Where-Object { $_.Id -eq $id }).Text
+        $block | Should -Match $thumbprint -Because "$id must use the thumbprint of the SSL certificate"
+        $block | Should -Not -Match '0{40}'
+      }
+    }
+
+    It 'passes the encrypted farm secrets to the Script resources that create and join the farms' {
+      foreach ($id in '[Script]MIDDLEWARE_SWMCreateServiceBusFarm', '[Script]MIDDLEWARE_SWMAddServiceBusHost', '[Script]MIDDLEWARE_SWMCreateWorkflowFarm', '[Script]MIDDLEWARE_SWMAddWorkflowHost') {
+        ($script:Resources | Where-Object { $_.Id -eq $id }).Text | Should -Match '-----BEGIN CMS-----' -Because "$id receives its secrets encrypted"
+      }
     }
 
     It 'encrypts every credential and leaks no clear-text password' {
@@ -134,7 +145,6 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $passwords.Count | Should -BeGreaterThan 0
       @($passwords | Where-Object { -not $_.StartsWith('-----BEGIN CMS-----') }).Count | Should -Be 0
       $text | Should -Match 'ContentType\s*=\s*"PasswordEncrypted"'
-      $text | Should -Match '-----BEGIN CMS-----'
       foreach ($dummy in $script:Env.DummyPasswords) {
         $text.Contains($dummy) | Should -BeFalse -Because 'a dummy secret must never appear in clear text in the MOF'
       }

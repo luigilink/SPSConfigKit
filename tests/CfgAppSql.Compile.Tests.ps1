@@ -31,7 +31,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     function Invoke-SqlCompile {
       param([string] $Name, [bool] $Maintenance, [bool] $ExampleSchedules)
       $transform = {
-        param([string] $Text)
+        param([string] $Text, [bool] $Maintenance, [bool] $ExampleSchedules)
         if ($Maintenance) {
           $Text = Edit-Text $Text '(?m)^([ \t]*InstallMaintenanceSolution[ \t]*=[ \t]*)\$false' '{G1}$true'
         }
@@ -56,7 +56,8 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
         }
         return $Text
       }
-      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name -Transform $transform
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
+        -Transform $transform -TransformArgument @{ Maintenance = $Maintenance; ExampleSchedules = $ExampleSchedules }
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
     }
   }
@@ -129,10 +130,14 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       @($script:Ids | Where-Object { $_ -like '*Maintenance*' }).Count | Should -Be 0
     }
 
-    It 'binds the SQL certificate thumbprint, not the error placeholder' {
-      $text = Get-Content -LiteralPath $script:MofFile -Raw
-      $text | Should -Match $script:Env.Thumbprint['SQLServer']
-      $text | Should -Not -Match '"0{40}"'
+    It 'binds the SQL certificate thumbprint in the import and in the forced encryption' {
+      $thumbprint = $script:Env.Thumbprint['SQLServer']
+      $thumbprint | Should -Match '^[0-9A-F]{40}$'
+      foreach ($id in '[PfxImport]MIDDLEWARE_SqlCertificateImport', '[SqlSecureConnection]MIDDLEWARE_SqlForceEncryption') {
+        $block = ($script:Resources | Where-Object { $_.Id -eq $id }).Text
+        $block | Should -Match $thumbprint -Because "$id must use the thumbprint of the SQL certificate"
+        $block | Should -Not -Match '0{40}'
+      }
     }
 
     It 'encrypts every credential and leaks no clear-text password' {

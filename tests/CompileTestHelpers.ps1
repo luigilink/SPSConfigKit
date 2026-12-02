@@ -37,7 +37,11 @@ function Get-CompileSkipReason {
 function Edit-Text {
   param([string] $Text, [string] $Pattern, [string] $Replacement)
   if ($Text -notmatch $Pattern) { throw "Pattern not found in the shipped psd1 (did it change?): $Pattern" }
-  $evaluator = [System.Text.RegularExpressions.MatchEvaluator] { param($m) $Replacement.Replace('{G1}', $m.Groups[1].Value) }
+  $evaluator = [System.Text.RegularExpressions.MatchEvaluator] {
+    param($m)
+    if ($Replacement.Contains('{G1}') -and -not $m.Groups[1].Success) { throw "Replacement uses {G1} but the pattern has no capture group 1: $Pattern" }
+    $Replacement.Replace('{G1}', $m.Groups[1].Value)
+  }
   return [regex]::Replace($Text, $Pattern, $evaluator, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 }
 
@@ -105,13 +109,14 @@ function Remove-CompileTestEnvironment {
 }
 
 # Builds a patched copy of a shipped Cfg*.psd1 and returns its path. -Transform receives the
-# patched text and returns the text to write (variant-specific edits).
+# patched text (plus -TransformArgument, splatted by name) and returns the text to write.
 function New-CompileConfigFile {
   param(
     [Parameter(Mandatory = $true)] $Environment,
     [Parameter(Mandatory = $true)] [string] $ConfigPath,
     [Parameter(Mandatory = $true)] [string] $Name,
-    [scriptblock] $Transform
+    [scriptblock] $Transform,
+    [hashtable] $TransformArgument = @{}
   )
   $text = (Get-Content -LiteralPath $ConfigPath -Raw) -replace "`r`n", "`n"
   $cerLiteral = $Environment.DscCerPath.Replace("'", "''")
@@ -125,7 +130,7 @@ function New-CompileConfigFile {
   $text = Edit-Text $text "(?m)^([ \t]*SourcePath[ \t]*=[ \t]*)'\\\\PULL\\Softwarepackages'" "{G1}'$shareLiteral'"
   # Join-Path throws on a missing drive (no F:/G: on the runner).
   $text = Edit-Text $text "Letter = '[FG]'" "Letter = '$systemDriveLetter'"
-  if ($Transform) { $text = & $Transform $text }
+  if ($Transform) { $text = & $Transform -Text $text @TransformArgument }
 
   $path = Join-Path $Environment.Work ($Name + '.psd1')
   [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding $true))
@@ -156,7 +161,7 @@ function Get-MofResource {
     if ($block -match '(?s)DependsOn\s*=\s*\{(?<list>.*?)\}\s*;') {
       $dependsOn = @([regex]::Matches($Matches['list'], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
     }
-    [pscustomobject]@{ Id = $id; DependsOn = $dependsOn }
+    [pscustomobject]@{ Id = $id; DependsOn = $dependsOn; Text = $block }
   }
 }
 

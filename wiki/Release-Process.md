@@ -142,7 +142,7 @@ artifact:
    imported by the scripts under test and runs every
    `tests/*.Compile.Tests.ps1`.
 
-The scripts under test are the `scripts/...ps1` paths named in the
+The scripts under test are the ones passed to `Get-CompileSkipReason` in the
 `*.Compile.Tests.ps1` files, and the pinned module versions are **read from the
 `Import-DscResource` lines of those scripts**, so they are declared in a single
 place (the job fails if two scripts ask for different versions of a module). They

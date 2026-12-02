@@ -57,43 +57,48 @@ function New-CompileTestEnvironment {
   $share = Join-Path $work 'share'
   New-Item -ItemType Directory -Path $share -Force | Out-Null
   $certificates = @()
+  try {
+    # Same certificate type as scripts/init/Initialize-DscEncryption.ps1.
+    $docCert = New-SelfSignedCertificate -Type DocumentEncryptionCertLegacyCsp -Subject 'CN=SPSConfigKit CI DSC Encryption' `
+      -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(2) -CertStoreLocation Cert:\CurrentUser\My
+    $certificates += $docCert
+    $dscCerPath = Join-Path $work 'DscEncryption.cer'
+    Export-Certificate -Cert $docCert -FilePath $dscCerPath | Out-Null
 
-  # Same certificate type as scripts/init/Initialize-DscEncryption.ps1.
-  $docCert = New-SelfSignedCertificate -Type DocumentEncryptionCertLegacyCsp -Subject 'CN=SPSConfigKit CI DSC Encryption' `
-    -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(2) -CertStoreLocation Cert:\CurrentUser\My
-  $certificates += $docCert
-  $dscCerPath = Join-Path $work 'DscEncryption.cer'
-  Export-Certificate -Cert $docCert -FilePath $dscCerPath | Out-Null
+    # Only the public .cer is read at compile time.
+    $thumbprints = @{}
+    foreach ($name in $ShareCertificate) {
+      $cert = New-SelfSignedCertificate -DnsName ($name.ToLowerInvariant() + '.contoso.local') -NotAfter (Get-Date).AddDays(2) -CertStoreLocation Cert:\CurrentUser\My
+      $certificates += $cert
+      $thumbprints[$name] = $cert.Thumbprint
+      Export-Certificate -Cert $cert -FilePath (Join-Path $share ($name + '.cer')) | Out-Null
+    }
 
-  # Only the public .cer is read at compile time.
-  $thumbprints = @{}
-  foreach ($name in $ShareCertificate) {
-    $cert = New-SelfSignedCertificate -DnsName ($name.ToLowerInvariant() + '.contoso.local') -NotAfter (Get-Date).AddDays(2) -CertStoreLocation Cert:\CurrentUser\My
-    $certificates += $cert
-    $thumbprints[$name] = $cert.Thumbprint
-    Export-Certificate -Cert $cert -FilePath (Join-Path $share ($name + '.cer')) | Out-Null
+    $passwords = @()
+    $secretsText = "@{`r`n  serviceAccounts = @(`r`n"
+    foreach ($item in $Account) {
+      $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
+      $passwords += $password
+      $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; Password = '$password' }`r`n"
+    }
+    $secretsText += "  )`r`n}`r`n"
+    $secretsPath = Join-Path $work 'Secrets.psd1'
+    [System.IO.File]::WriteAllText($secretsPath, $secretsText, (New-Object System.Text.UTF8Encoding $true))
+
+    return [pscustomobject]@{
+      Work           = $work
+      Share          = $share
+      DscCerPath     = $dscCerPath
+      DscThumbprint  = $docCert.Thumbprint
+      Thumbprint     = $thumbprints
+      SecretsPath    = $secretsPath
+      DummyPasswords = $passwords
+      Certificates   = $certificates
+    }
   }
-
-  $passwords = @()
-  $secretsText = "@{`r`n  serviceAccounts = @(`r`n"
-  foreach ($item in $Account) {
-    $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
-    $passwords += $password
-    $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; Password = '$password' }`r`n"
-  }
-  $secretsText += "  )`r`n}`r`n"
-  $secretsPath = Join-Path $work 'Secrets.psd1'
-  [System.IO.File]::WriteAllText($secretsPath, $secretsText, (New-Object System.Text.UTF8Encoding $true))
-
-  return [pscustomobject]@{
-    Work           = $work
-    Share          = $share
-    DscCerPath     = $dscCerPath
-    DscThumbprint  = $docCert.Thumbprint
-    Thumbprint     = $thumbprints
-    SecretsPath    = $secretsPath
-    DummyPasswords = $passwords
-    Certificates   = $certificates
+  catch {
+    Remove-CompileTestEnvironment -Environment ([pscustomobject]@{ Work = $work; Certificates = $certificates })
+    throw
   }
 }
 

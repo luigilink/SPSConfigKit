@@ -89,7 +89,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     # Builds a patched copy of CfgAppSql.psd1 and returns its path.
     function script:New-ConfigFile {
       param([string] $Name, [bool] $Maintenance, [bool] $ExampleSchedules)
-      $text = Get-Content -LiteralPath $script:ConfigData -Raw
+      $text = (Get-Content -LiteralPath $script:ConfigData -Raw) -replace "`r`n", "`n"
       $cerLiteral = $script:DscCerPath.Replace("'", "''")
       $shareLiteral = $script:Share.Replace("'", "''")
       $systemDriveLetter = $env:SystemDrive.Substring(0, 1)

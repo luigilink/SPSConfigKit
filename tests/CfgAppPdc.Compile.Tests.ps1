@@ -165,13 +165,14 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'exports every PFX with the encrypted password of its own certificate secret: <_>' -ForEach @(
       'DscPullCert', 'SharePointCert', 'SharePointAdminCert', 'SharePointWorkflowCert', 'OfficeOnlineCert', 'SQLServerCert'
     ) {
+      $certificate = $_
       $text = Get-Content -LiteralPath $script:MofFile -Raw
-      $block = ($script:Resources | Where-Object { $_.Id -eq "[CertificateExport]SYSTEM_ADS_ExportPFX_$_" }).Text
+      $block = ($script:Resources | Where-Object { $_.Id -eq "[CertificateExport]SYSTEM_ADS_ExportPFX_$certificate" }).Text
       $reference = [regex]::Match($block, 'Password\s*=\s*\$(?<alias>MSFT_Credential\w+)')
-      $reference.Success | Should -BeTrue -Because ('the PFX export must reference a credential for its password. BLOCK: ' + $block)
+      $reference.Success | Should -BeTrue -Because 'the PFX export must reference a credential for its password'
       $alias = [regex]::Escape($reference.Groups['alias'].Value)
       $instance = [regex]::Match($text, '(?s)instance of MSFT_Credential as \$' + $alias + '\s*\{(?<body>.*?)\};').Groups['body'].Value
-      $instance | Should -Match ('UserName\s*=\s*"' + $_ + '"')
+      $instance | Should -Match ('UserName\s*=\s*"' + $certificate + '"')
       $instance | Should -Match 'Password\s*=\s*"-----BEGIN CMS-----'
     }
 

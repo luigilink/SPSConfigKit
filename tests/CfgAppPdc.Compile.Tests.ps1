@@ -126,7 +126,7 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:DependsOn['[PendingReboot]RebootOnSignalFromCreateADForest'] | Should -Contain '[ADDomain]SYSTEM_ADS_CreateADForest'
       $script:DependsOn['[WaitForADDomain]WaitForDCReady'] | Should -Contain '[PendingReboot]RebootOnSignalFromCreateADForest'
       foreach ($id in '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU', '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU',
-        '[Script]SYSTEM_ADS_DnsRecord_oosweb', '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority') {
+        '[Script]SYSTEM_ADS_DnsRecord_oosweb', '[Script]ConfigureEdgePolicies', '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority') {
         $script:DependsOn[$id] | Should -Contain '[WaitForADDomain]WaitForDCReady' -Because "$id needs the domain"
       }
     }

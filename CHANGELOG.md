@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a compilation test for `CfgAppPdc` in the CI (#129)
+  - New `tests/CfgAppPdc.Compile.Tests.ps1`, same approach and shared helpers as the other compilation tests
+    (dummy secrets and throw-away certificates, no real secret): it compiles `CfgAppPdc.ps1` with the shipped
+    defaults, with `ApplyEdgePolicies` disabled (the organizational units and accounts must still be created,
+    guard of #88) and with `IsADCServer` disabled, then checks the MOF: expected resources, `DependsOn` (forest,
+    readiness wait, then everything that needs the domain), credential containers not provisioned as AD users,
+    certificate paths derived from the share root, credentials encrypted, no clear-text password.
+    `tests/CompileTestHelpers.ps1` now also writes credential containers (`IsAdAccount = $false`) and users in
+    the dummy secrets. The `compile` job installs the Active Directory modules through the existing discovery.
+
 - Add a compilation test for `CfgAppPull` in the CI (#127)
   - New `tests/CfgAppPull.Compile.Tests.ps1`, same approach and shared helpers as `CfgAppSql` and `CfgAppSwm`
     (dummy secrets and throw-away certificates, no real secret): it compiles `CfgAppPull.ps1`, then checks the MOF:

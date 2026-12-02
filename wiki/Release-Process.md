@@ -55,7 +55,7 @@ Validate the sample ConfigurationData and the credential encryption guard-rail:
 .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
-The `Pester Tests` workflow also runs the tests and the `CfgAppSql` / `CfgAppSwm` compilation
+The `Pester Tests` workflow also runs the tests and the `CfgAppSql` / `CfgAppSwm` / `CfgAppPull` compilation
 on every pull request (see [Continuous integration and tests](#continuous-integration-and-tests)).
 > [!IMPORTANT]
 > These checks validate structure and encryption, not a live deployment. Before
@@ -111,7 +111,7 @@ package. The same convention is used by the other luigilink projects.
 | `tests/Invoke-ConfigDataTest.ps1` + `tests/ConfigData.Tests.ps1` | Structural validation of a `Cfg*.psd1` against `Secrets.psd1` (driver + parameterised suite). |
 | `tests/Invoke-MofEncryptionTest.ps1` + `tests/MofEncryption.Tests.ps1` | Fails when a compiled MOF carries a clear-text credential (driver + parameterised suite). |
 | `tests/CfgAppSps.Tests.ps1`, `tests/EdgeAuthAllowlist.Tests.ps1`, `tests/SearchTopology.Tests.ps1` | Static / behavioural regression guards on `scripts/sps/CfgAppSps.ps1`. They take no parameter. |
-| `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1` and `scripts/swm/CfgAppSwm.ps1`, then check the generated MOF (see below). |
+| `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1`, `tests/CfgAppPull.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1`, `scripts/swm/CfgAppSwm.ps1` and `scripts/pull/CfgAppPull.ps1`, then check the generated MOF (see below). |
 | `tests/CompileTestHelpers.ps1` | Helpers shared by the `*.Compile.Tests.ps1` suites (throw-away certificates, dummy secrets, patched `.psd1`, in-process compilation, MOF parser). Not a test. |
 
 Run the parameterless suites locally (Pester 5.3 or later):
@@ -155,14 +155,15 @@ PSScriptAnalyzer is not part of the workflow yet.
 > The ConfigData test on `CfgAppSps.psd1` is **not** run by the workflow: the
 > shipped file carries the placeholder product key `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`,
 > which the suite rejects on purpose. It validates a real configuration, run it
-> yourself before compiling (see [Configuration](Configuration)). The SharePoint,
-> domain controller and pull server configurations will get their own
-> compilation tests later, like SQL and SWM.
+> yourself before compiling (see [Configuration](Configuration)). The SharePoint
+> and domain controller configurations will get their own compilation tests
+> later, like SQL, SWM and the pull server.
 
 ### The compilation tests
 
-`tests/CfgAppSql.Compile.Tests.ps1` and `tests/CfgAppSwm.Compile.Tests.ps1`
-prove that the SQL and SharePoint Workflow Manager configurations
+`tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1` and
+`tests/CfgAppPull.Compile.Tests.ps1`
+prove that the SQL, SharePoint Workflow Manager and pull server configurations
 **compile** and that the MOF contains what it should. They need no real secret
 and never read `scripts/Secrets.psd1`. For the duration of the run each one
 (through `tests/CompileTestHelpers.ps1`):
@@ -201,6 +202,19 @@ Two variants are compiled:
 | Shipped defaults (`SslCertificateName` set) | Expected resources (IIS prerequisites, sources copy, Service Fabric, SWM client and server, SQL alias, Service Bus and Workflow Manager farms and hosts, SSL certificate import / binding / key access, firewall), the `DependsOn` chain in installation order, no dangling `DependsOn`, the SSL certificate thumbprint bound (not the all-zero error placeholder), every credential encrypted, the farm secrets (`SWM`, `SWMCertKey`) encrypted for the Script resources, no dummy password in clear text. |
 | `SslCertificateName` removed | No `PfxImport`, `SetSslCertificate` or `GrantSslKeyAccess` resource, and `[Log]MIDDLEWARE_SWM_Completed` (the marker the SharePoint master waits for, see [Configuration](Configuration)) depends only on the workflow host registration. |
 
+#### CfgAppPull
+
+Two variants are compiled:
+
+| Variant | Checked |
+|---------|---------|
+| Shipped defaults | Expected resources (IIS prerequisites and clean-up, IIS and HTTPERR logging, `xDscWebService`, the three request-size settings, registration key file, firewall rule, application pool identity, `SoftwarePackagesShare` folder and share), the `DependsOn` chain (features before the pull service, settings after it), no dangling `DependsOn`, the pull certificate thumbprint used by the PFX import and by the HTTPS endpoint (not the all-zero error placeholder), the share readable by `Authenticated Users`, every credential encrypted, no dummy password in clear text. |
+| `SoftwarePackagesShare.ReadAccess` overridden | The share script grants read access to the listed accounts only. |
+
+The registration key is written in clear text in the `File` resource that
+publishes `RegistrationKeys.txt` (the file has to contain it): the test does not
+treat it as a secret.
+
 #### Running and skipping
 
 The suites are tagged `Compile` and **skip themselves** (they never fail) unless
@@ -217,7 +231,7 @@ of the `.psd1` (it fails with `Pattern not found` when a patched line is gone):
 
 ```powershell
 Import-Module Pester -MinimumVersion 5.3.0
-Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1, .\tests\CfgAppSwm.Compile.Tests.ps1 -Output Detailed
+Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1, .\tests\CfgAppSwm.Compile.Tests.ps1, .\tests\CfgAppPull.Compile.Tests.ps1 -Output Detailed
 ```
 
 ## Undoing a release

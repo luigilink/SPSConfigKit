@@ -55,7 +55,7 @@ Validate the sample ConfigurationData and the credential encryption guard-rail:
 .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
-The `Pester Tests` workflow also runs the tests and the `CfgAppSql` / `CfgAppSwm` / `CfgAppPull` / `CfgAppPdc` compilation
+The `Pester Tests` workflow also runs the tests and the `CfgAppSql` / `CfgAppSwm` / `CfgAppPull` / `CfgAppPdc` / `CfgAppSps` compilation
 on every pull request (see [Continuous integration and tests](#continuous-integration-and-tests)).
 > [!IMPORTANT]
 > These checks validate structure and encryption, not a live deployment. Before
@@ -111,7 +111,7 @@ package. The same convention is used by the other luigilink projects.
 | `tests/Invoke-ConfigDataTest.ps1` + `tests/ConfigData.Tests.ps1` | Structural validation of a `Cfg*.psd1` against `Secrets.psd1` (driver + parameterised suite). |
 | `tests/Invoke-MofEncryptionTest.ps1` + `tests/MofEncryption.Tests.ps1` | Fails when a compiled MOF carries a clear-text credential (driver + parameterised suite). |
 | `tests/CfgAppSps.Tests.ps1`, `tests/EdgeAuthAllowlist.Tests.ps1`, `tests/SearchTopology.Tests.ps1` | Static / behavioural regression guards on `scripts/sps/CfgAppSps.ps1`. They take no parameter. |
-| `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1`, `tests/CfgAppPull.Compile.Tests.ps1`, `tests/CfgAppPdc.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1`, `scripts/swm/CfgAppSwm.ps1`, `scripts/pull/CfgAppPull.ps1` and `scripts/pdc/CfgAppPdc.ps1`, then check the generated MOF (see below). |
+| `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1`, `tests/CfgAppPull.Compile.Tests.ps1`, `tests/CfgAppPdc.Compile.Tests.ps1`, `tests/CfgAppSps.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1`, `scripts/swm/CfgAppSwm.ps1`, `scripts/pull/CfgAppPull.ps1`, `scripts/pdc/CfgAppPdc.ps1` and `scripts/sps/CfgAppSps.ps1`, then check the generated MOF (see below). |
 | `tests/CompileTestHelpers.ps1` | Helpers shared by the `*.Compile.Tests.ps1` suites (throw-away certificates, dummy secrets, patched `.psd1`, in-process compilation, MOF parser). Not a test. |
 
 Run the parameterless suites locally (Pester 5.3 or later):
@@ -156,14 +156,15 @@ PSScriptAnalyzer is not part of the workflow yet.
 > shipped file carries the placeholder product key `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`,
 > which the suite rejects on purpose. It validates a real configuration, run it
 > yourself before compiling (see [Configuration](Configuration)). The SharePoint
-> configuration will get its own compilation test later, like SQL, SWM, the pull
-> server and the domain controller.
+> configuration has its own compilation test, which compiles the shipped file
+> with a dummy product key (see `CfgAppSps` below).
 
 ### The compilation tests
 
 `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1`,
-`tests/CfgAppPull.Compile.Tests.ps1` and `tests/CfgAppPdc.Compile.Tests.ps1`
-prove that the SQL, SharePoint Workflow Manager, pull server and domain controller configurations
+`tests/CfgAppPull.Compile.Tests.ps1`, `tests/CfgAppPdc.Compile.Tests.ps1` and
+`tests/CfgAppSps.Compile.Tests.ps1`
+prove that the SQL, SharePoint Workflow Manager, pull server, domain controller and SharePoint configurations
 **compile** and that the MOF contains what it should. They need no real secret
 and never read `scripts/Secrets.psd1`. For the duration of the run each one
 (through `tests/CompileTestHelpers.ps1`):
@@ -172,7 +173,10 @@ and never read `scripts/Secrets.psd1`. For the duration of the run each one
   `Initialize-DscEncryption.ps1`) and throw-away TLS certificates (SQL, SWM, pull),
   exports their `.cer` to a temporary folder acting as the install share, and
   removes them from the certificate store afterwards;
-- generates a dummy `Secrets.psd1` with random passwords;
+- generates a dummy `Secrets.psd1` with random passwords (for `CfgAppSps`, from
+  `scripts/Secrets.sample.psd1`: every account and user of the sample is kept
+  and only its password is replaced, so the test follows the secrets the
+  configuration really expects);
 - patches a **temporary copy** of the shipped `.psd1`: share path,
   drive letters (the runner has no `F:` / `G:`), the encryption certificate and
   thumbprint, `PSDscAllowPlainTextPassword = $false`, plus the edits of the
@@ -232,6 +236,24 @@ with `IsAdAccount = $false`, two domain service accounts and one user):
 | `ApplyEdgePolicies = $False` | No Edge policy GPO, while the organizational units and the accounts are still provisioned (regression guard of #88). |
 | `IsADCServer = $False` | No certificate authority, `Certreq` or `CertificateExport` resource, and the domain is still built. |
 
+#### CfgAppSps
+
+The shipped farm is compiled (APP1 master, WFE1 web front end with the
+distributed cache, SCH1 search, OOS1 Office Online Server) and each node's MOF
+is checked separately. This is the first of three steps: the configuration
+variants (2-server farm with `ApplicationWithSearch`, Workflow Manager, SQL
+encryption `Mandatory`, ...) and the compilation failures on an invalid
+configuration come next.
+
+| Check | Detail |
+|-------|--------|
+| Resources per role | Every node contains the common resources (services, firewall scripts, RSAT, completion marker); the three SharePoint nodes the installation chain (prerequisites, binaries, language pack, cumulative update, SQL aliases, CredSSP, SQL certificate trust, IIS); the master the farm, managed accounts, certificates, service applications, web application, sites, My Site, user profile and Office Online binding; the search node the search service application, topology and content sources; the OOS node the installation and farm. |
+| Role split | The farm is created on the master only, the other SharePoint nodes join it, the service application pool is on the master only, the search service application and topology on the search node only, the OOS resources on the OOS node only. No Workflow Manager resource and no Edge allowlist while they are disabled. |
+| Ordering | The `DependsOn` chains of the installation and of the farm creation; each non-master node waits (`WaitForAll`) for the farm marker of the master before joining; the search service application waits for the farm join of the search node. No dangling `DependsOn` in any MOF. |
+| Search topology | The six components are placed on the search node only, and the index directory is derived from the data drive. |
+| Certificates | The thumbprint of the SQL, Central Administration and Office Online certificates is used (never the all-zero error placeholder), and the PFX paths are derived from the share root. |
+| Secrets | Every credential of every MOF is encrypted and no dummy password appears in clear text. |
+
 #### Running and skipping
 
 The suites are tagged `Compile` and **skip themselves** (they never fail) unless
@@ -248,7 +270,7 @@ of the `.psd1` (it fails with `Pattern not found` when a patched line is gone):
 
 ```powershell
 Import-Module Pester -MinimumVersion 5.3.0
-Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1, .\tests\CfgAppSwm.Compile.Tests.ps1, .\tests\CfgAppPull.Compile.Tests.ps1, .\tests\CfgAppPdc.Compile.Tests.ps1 -Output Detailed
+Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1, .\tests\CfgAppSwm.Compile.Tests.ps1, .\tests\CfgAppPull.Compile.Tests.ps1, .\tests\CfgAppPdc.Compile.Tests.ps1, .\tests\CfgAppSps.Compile.Tests.ps1 -Output Detailed
 ```
 
 ## Undoing a release

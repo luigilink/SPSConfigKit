@@ -49,12 +49,14 @@ function Edit-Text {
 # .cer of each name in -ShareCertificate (in a "share" sub-folder) and a Secrets.psd1 with random
 # passwords for -Account (hashtables with Name and UserName; IsAdAccount = $false marks a credential
 # container) and -User (hashtables with Name, UserName, DisplayName, GivenName, SurName).
-# Nothing real is read or written.
+# With -SecretsTemplate (e.g. scripts/Secrets.sample.psd1) the dummy secrets keep every entry of the
+# template and only replace each Password with a random value. Nothing real is read or written.
 function New-CompileTestEnvironment {
   param(
-    [Parameter(Mandatory = $true)] [hashtable[]] $Account,
+    [hashtable[]] $Account = @(),
     [string[]] $ShareCertificate = @(),
-    [hashtable[]] $User = @()
+    [hashtable[]] $User = @(),
+    [string] $SecretsTemplate
   )
   $work = Join-Path ([System.IO.Path]::GetTempPath()) ('CfgCompile-' + [guid]::NewGuid().ToString('N'))
   $share = Join-Path $work 'share'
@@ -77,25 +79,38 @@ function New-CompileTestEnvironment {
       Export-Certificate -Cert $cert -FilePath (Join-Path $share ($name + '.cer')) | Out-Null
     }
 
-    $passwords = @()
-    $secretsText = "@{`r`n  serviceAccounts = @(`r`n"
-    foreach ($item in $Account) {
-      $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
-      $passwords += $password
-      $adFlag = if ($item.ContainsKey('IsAdAccount') -and -not $item.IsAdAccount) { '; IsAdAccount = $false' } else { '' }
-      $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; Password = '$password'$adFlag }`r`n"
-    }
-    $secretsText += "  )`r`n"
-    if ($User.Count -gt 0) {
-      $secretsText += "  users = @(`r`n"
-      foreach ($item in $User) {
+    $passwords = New-Object System.Collections.Generic.List[string]
+    if ($SecretsTemplate) {
+      $evaluator = [System.Text.RegularExpressions.MatchEvaluator] {
+        param($m)
         $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
-        $passwords += $password
-        $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; DisplayName = '$($item.DisplayName)'; GivenName = '$($item.GivenName)'; SurName = '$($item.SurName)'; Password = '$password' }`r`n"
+        $passwords.Add($password)
+        return $m.Groups[1].Value + "'" + $password + "'"
+      }
+      $template = Get-Content -LiteralPath $SecretsTemplate -Raw
+      $secretsText = [regex]::Replace($template, "(?m)^([ \t]*Password[ \t]*=[ \t]*)'[^']*'", $evaluator)
+      if ($passwords.Count -eq 0) { throw "No Password entry found in the secrets template $SecretsTemplate" }
+    }
+    else {
+      $secretsText = "@{`r`n  serviceAccounts = @(`r`n"
+      foreach ($item in $Account) {
+        $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
+        $passwords.Add($password)
+        $adFlag = if ($item.ContainsKey('IsAdAccount') -and -not $item.IsAdAccount) { '; IsAdAccount = $false' } else { '' }
+        $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; Password = '$password'$adFlag }`r`n"
       }
       $secretsText += "  )`r`n"
+      if ($User.Count -gt 0) {
+        $secretsText += "  users = @(`r`n"
+        foreach ($item in $User) {
+          $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
+          $passwords.Add($password)
+          $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; DisplayName = '$($item.DisplayName)'; GivenName = '$($item.GivenName)'; SurName = '$($item.SurName)'; Password = '$password' }`r`n"
+        }
+        $secretsText += "  )`r`n"
+      }
+      $secretsText += "}`r`n"
     }
-    $secretsText += "}`r`n"
     $secretsPath = Join-Path $work 'Secrets.psd1'
     [System.IO.File]::WriteAllText($secretsPath, $secretsText, (New-Object System.Text.UTF8Encoding $true))
 
@@ -106,7 +121,7 @@ function New-CompileTestEnvironment {
       DscThumbprint  = $docCert.Thumbprint
       Thumbprint     = $thumbprints
       SecretsPath    = $secretsPath
-      DummyPasswords = $passwords
+      DummyPasswords = @($passwords)
       Certificates   = $certificates
     }
   }

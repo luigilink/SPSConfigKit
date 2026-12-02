@@ -6,7 +6,7 @@
   Start-DscConfiguration.
 
 .DESCRIPTION
-  Designed to be invoked through scripts/test/Invoke-ConfigDataTest.ps1, which
+  Designed to be invoked through tests/Invoke-ConfigDataTest.ps1, which
   builds a Pester container with -Data @{ ConfigPath = ...; SecretsPath = ...;
   SkipFilesystem = ... }. The same suite handles SPS, OOS, SQL and PDC/PULL
   configurations: sections only run when the relevant NonNodeData sub-tree is

@@ -18,11 +18,11 @@
   Detailed.
 
 .EXAMPLE
-  PS> .\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
+  PS> .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 
 .EXAMPLE
   PS> .\scripts\sps\CfgAppSps.ps1
-  PS> .\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
+  PS> .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 #>
 
 #Requires -Version 5.1

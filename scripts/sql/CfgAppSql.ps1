@@ -215,7 +215,7 @@ try {
       $Schedule
     )
     $errors = @()
-    # Keep in sync with $script:OlaJobNames in scripts/test/ConfigData.Tests.ps1.
+    # Keep in sync with $script:OlaJobNames in tests/ConfigData.Tests.ps1.
     $olaJobNames = @(
       'CommandLog Cleanup'
       'DatabaseBackup - SYSTEM_DATABASES - FULL'

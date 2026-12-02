@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a CI workflow that runs the Pester tests and compiles `CfgAppSql` on pull requests (#121)
+  - New `.github/workflows/pester.yml` (pull requests on `main` touching `scripts/**` or `tests/**`, Windows
+    runner, Pester 5.3+, results published as a check run and an artifact), same model as the other luigilink
+    projects: a `test` job (PowerShell 7), a `test-ps51` job (Windows PowerShell 5.1, the production engine
+    of the DSC scripts) and a `compile` job. The `test` jobs run the parameterless suites, then
+    `Invoke-ConfigDataTest.ps1` on `CfgAppSql.psd1` with the sample secrets. PSScriptAnalyzer is left for later.
+  - New `tests/CfgAppSql.Compile.Tests.ps1`: compiles `CfgAppSql.ps1` with the pinned DSC modules (read from its
+    `Import-DscResource` lines), dummy secrets and throw-away certificates in a temporary folder (no real secret,
+    `scripts/Secrets.psd1` is never read), then checks the MOF: expected resources and `DependsOn`,
+    `MIDDLEWARE_SqlMaintenanceSchedules` present only when `InstallMaintenanceSolution` is `$true` and
+    `Schedules` is not empty, every credential encrypted and no clear-text password. The suite skips itself
+    outside an elevated Windows PowerShell 5.1 with the DSC modules installed. The other `Cfg*` scripts will
+    follow.
+  - Not run on a Windows machine before the first CI run of the pull request: the compilation is validated by
+    that run.
+
 - Create the SQL Agent schedules of the Maintenance Solution jobs in `CfgAppSql`, create-only and opt-in (#119)
   - New optional `NonNodeData.SQL.MaintenanceSolution.Schedules` list (empty by default: the jobs stay
     unscheduled, nothing changes). Each entry has a `Name`, `FreqType` (4 daily, 8 weekly), `FreqInterval`,
@@ -20,6 +36,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the list (required fields, frequency values, jobs created by the Maintenance Solution, unique names), with
     synthetic cases for the sub-day frequency. `scripts/sql/README.md` and the wiki describe the option.
   - Not applied to a live SQL Server yet: to be validated on the lab before the release.
+
+### Changed
+
+- Move the Pester tests from `scripts/test` to a root `tests` folder (#121)
+  - `scripts/` is zipped by the release workflow and the tests must not ship in the release package, as in the
+    other luigilink projects. The commands become `.\tests\Invoke-ConfigDataTest.ps1` and
+    `.\tests\Invoke-MofEncryptionTest.ps1`; the README, the wiki and the script comments are updated.
+    The history below keeps the old `scripts/test` paths.
+
+### Fixed
+
+- Fix the `SearchTopology` static test that failed on every run (#121)
+  - The guard counted every `SPServerRole -in @('Search', 'ApplicationWithSearch')` line of `CfgAppSps.ps1`
+    (8, including the search master and the other search nodes filters) instead of the six `SPSearchTopology`
+    components. It now matches only those six lines. Test only: `CfgAppSps.ps1` is unchanged.
 
 ## [1.10.0] - 2026-11-26
 

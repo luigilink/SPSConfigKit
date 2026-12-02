@@ -119,7 +119,7 @@ The generated MOFs now hold CMS-encrypted credential blobs and the
 ### 4. Verify (post-compile guard-rail)
 
 ```powershell
-.\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
+.\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
 The Pester guard-rail scans every `*.mof` and **fails with exit code 1** if any
@@ -169,4 +169,4 @@ Re-import the new `.pfx` on every node, then recompile and re-apply.
   overall workflow.
 - [Usage](./Usage) — compiling and applying the MOFs.
 - `scripts/init/Initialize-DscEncryption.ps1` — the generator (full comment-based help).
-- `scripts/test/Invoke-MofEncryptionTest.ps1` — the post-compile guard-rail.
+- `tests/Invoke-MofEncryptionTest.ps1` — the post-compile guard-rail.

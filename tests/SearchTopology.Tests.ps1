@@ -38,7 +38,7 @@ BeforeDiscovery {
 }
 
 BeforeAll {
-  $script:ConfigScript = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'sps/CfgAppSps.ps1'
+  $script:ConfigScript = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'scripts/sps/CfgAppSps.ps1'
   if (-not (Test-Path -LiteralPath $script:ConfigScript)) {
     throw "CfgAppSps.ps1 not found at $script:ConfigScript"
   }
@@ -70,7 +70,7 @@ Describe 'CfgAppSps Search topology accepts ApplicationWithSearch (issue #52)' {
     }
 
     It 'all six components use SPServerRole -in @(''Search'', ''ApplicationWithSearch'')' {
-      $widened = @($script:Lines | Where-Object { $_ -match "SPServerRole\s+-in\s+@\('Search',\s*'ApplicationWithSearch'\)" })
+      $widened = @($script:Lines | Where-Object { $_ -match "^\s*(Admin|Crawler|ContentProcessing|AnalyticsProcessing|QueryProcessing|IndexPartition)\s*=.*SPServerRole\s+-in\s+@\('Search',\s*'ApplicationWithSearch'\)" })
       $widened.Count | Should -Be 6 -Because 'each of the six SPSearchTopology components must accept both search roles'
     }
   }

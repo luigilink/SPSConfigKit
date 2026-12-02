@@ -34,7 +34,7 @@ patches every `Cfg*.psd1` to forbid plain text) plus a post-compile guard-rail
 that fails if any credential slipped through in clear text:
 
 ```powershell
-.\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
+.\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
 See the [Securing Credentials](https://github.com/luigilink/SPSConfigKit/wiki/Securing-Credentials)

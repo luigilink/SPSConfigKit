@@ -95,8 +95,12 @@ server).
 Before applying or publishing, confirm no credential was compiled in clear text:
 
 ```powershell
-.\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\MOF
+..\..\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\MOF
 ```
+
+> [!NOTE]
+> The `tests/` folder is not part of the release zip (only `scripts/` is). Run the guard-rail from a clone of
+> the repository, adjusting the relative path (here from `scripts\sps`).
 
 The guard-rail exits `1` if any `Password` value is not a CMS-encrypted blob, or
 if a credential-bearing MOF is missing the `ContentType="PasswordEncrypted"`

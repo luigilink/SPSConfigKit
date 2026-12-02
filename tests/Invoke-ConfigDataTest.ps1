@@ -25,10 +25,10 @@
   Detailed (one line per It block, with reason for any failure).
 
 .EXAMPLE
-  PS> .\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
+  PS> .\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
 
 .EXAMPLE
-  PS> .\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sql\CfgAppSql.psd1 -SkipFilesystem
+  PS> .\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sql\CfgAppSql.psd1 -SkipFilesystem
 #>
 
 #Requires -Version 5.1
@@ -105,13 +105,14 @@ $result = Invoke-Pester -Configuration $config
 # "all green" when most blocks never executed.
 $passed  = [int]$result.PassedCount
 $failed  = [int]$result.FailedCount
+$failedContainers = [int]$result.FailedContainersCount + [int]$result.FailedBlocksCount
 $skipped = [int]$result.SkippedCount
 $total   = $passed + $failed + $skipped
 
-if ($failed -gt 0) {
+if ($failed -gt 0 -or $failedContainers -gt 0) {
   Write-Host ''
-  Write-Host ("{0} test(s) failed ({1} passed, {2} skipped, {3} total). Fix the .psd1 before compiling MOFs." -f `
-      $failed, $passed, $skipped, $total) -ForegroundColor Red
+  Write-Host ("{0} test(s) failed, {1} container/block(s) failed to run ({2} passed, {3} skipped, {4} total). Fix the .psd1 before compiling MOFs." -f `
+      $failed, $failedContainers, $passed, $skipped, $total) -ForegroundColor Red
   exit 1
 }
 

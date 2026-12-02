@@ -4,7 +4,7 @@
   credentials — i.e. verifies that DSC document-encryption is actually in effect.
 
 .DESCRIPTION
-  Designed to be invoked through scripts/test/Invoke-MofEncryptionTest.ps1, which
+  Designed to be invoked through tests/Invoke-MofEncryptionTest.ps1, which
   builds a Pester container with -Data @{ MofPath = ... }. MofPath may be a single
   .mof file or a folder; every *.mof (excluding *.meta.mof) is checked.
 

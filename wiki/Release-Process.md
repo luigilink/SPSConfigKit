@@ -55,6 +55,8 @@ Validate the sample ConfigurationData and the credential encryption guard-rail:
 .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
+The `Pester Tests` workflow also runs the tests and the `CfgAppSql` compilation
+on every pull request (see [Continuous integration and tests](#continuous-integration-and-tests)).
 > [!IMPORTANT]
 > These checks validate structure and encryption, not a live deployment. Before
 > tagging a release, **compile and apply the kit end to end on a real (lab)
@@ -94,6 +96,103 @@ The `release.yml` workflow runs automatically. It:
 - **Releases**: <https://github.com/luigilink/SPSConfigKit/releases> — the new release is listed with the expected body and ZIP.
 - **Actions**: <https://github.com/luigilink/SPSConfigKit/actions> — `release.yml` ran green.
 - **Wiki**: <https://github.com/luigilink/SPSConfigKit/wiki> — `wiki.yml` synced any `wiki/` changes pushed in the same release.
+
+## Continuous integration and tests
+
+### Where the tests live
+
+All the Pester tests and their drivers are in the **`tests/`** folder at the
+root of the repository, not under `scripts/`. This is deliberate: the release
+workflow zips `scripts/` only, so the tests are never shipped in the release
+package. The same convention is used by the other luigilink projects.
+
+| File | Purpose |
+|------|---------|
+| `tests/Invoke-ConfigDataTest.ps1` + `tests/ConfigData.Tests.ps1` | Structural validation of a `Cfg*.psd1` against `Secrets.psd1` (driver + parameterised suite). |
+| `tests/Invoke-MofEncryptionTest.ps1` + `tests/MofEncryption.Tests.ps1` | Fails when a compiled MOF carries a clear-text credential (driver + parameterised suite). |
+| `tests/CfgAppSps.Tests.ps1`, `tests/EdgeAuthAllowlist.Tests.ps1`, `tests/SearchTopology.Tests.ps1` | Static / behavioural regression guards on `scripts/sps/CfgAppSps.ps1`. They take no parameter. |
+| `tests/CfgAppSql.Compile.Tests.ps1` | Compiles `scripts/sql/CfgAppSql.ps1` and checks the generated MOF (see below). |
+
+Run the parameterless suites locally (Pester 5.3 or later):
+
+```powershell
+Install-Module Pester -MinimumVersion 5.3.0 -Scope CurrentUser -Force -SkipPublisherCheck
+$config = New-PesterConfiguration
+$config.Run.Path = '.\tests'
+$config.Run.ExcludePath = @('*ConfigData.Tests.ps1', '*MofEncryption.Tests.ps1')   # need parameters: use their driver
+$config.Filter.ExcludeTag = @('Compile')                                          # needs Windows PowerShell 5.1 + DSC modules
+Invoke-Pester -Configuration $config
+```
+
+### The `Pester Tests` workflow
+
+`.github/workflows/pester.yml` runs on every pull request targeting `main` that
+changes `scripts/**`, `tests/**` or the workflow itself. It has three jobs, all
+on `windows-latest`, and publishes the results as a check run and as an
+artifact:
+
+1. **`test`** (PowerShell 7) &mdash; the parameterless suites, then
+   `Invoke-ConfigDataTest.ps1` on `scripts/sql/CfgAppSql.psd1` with
+   `-SkipFilesystem` and `scripts/Secrets.sample.psd1`.
+2. **`test-ps51`** (Windows PowerShell 5.1) &mdash; the same steps. The DSC
+   scripts run under Windows PowerShell 5.1 in production, and a PowerShell 7
+   only run can miss 5.1 incompatibilities (the .NET Framework base class
+   library has fewer overloads).
+3. **`compile`** (Windows PowerShell 5.1) &mdash; installs the DSC modules
+   imported by `CfgAppSql.ps1` and runs `tests/CfgAppSql.Compile.Tests.ps1`.
+
+The pinned module versions of the `compile` job are **read from the
+`Import-DscResource` lines of `CfgAppSql.ps1`**, so they are declared in a
+single place. They must stay equal to `scripts/init/Initialize-DscNode.psd1`.
+
+PSScriptAnalyzer is not part of the workflow yet.
+
+> [!NOTE]
+> The ConfigData test on `CfgAppSps.psd1` is **not** run by the workflow: the
+> shipped file carries the placeholder product key `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`,
+> which the suite rejects on purpose. It validates a real configuration, run it
+> yourself before compiling (see [Configuration](Configuration)). The SharePoint
+> configuration will get its own compilation test later, like SQL.
+
+### The CfgAppSql compilation test
+
+`tests/CfgAppSql.Compile.Tests.ps1` proves that the SQL configuration
+**compiles** and that the MOF contains what it should. It needs no real secret
+and never reads `scripts/Secrets.psd1`. For the duration of the run it:
+
+- creates a throw-away DSC document-encryption certificate (same type as
+  `Initialize-DscEncryption.ps1`) and a throw-away SQL TLS certificate, exports
+  their `.cer` to a temporary folder acting as the install share, and removes
+  them from the certificate store afterwards;
+- generates a dummy `Secrets.psd1` with random passwords;
+- patches a **temporary copy** of `scripts/sql/CfgAppSql.psd1`: share path,
+  drive letters (the runner has no `F:` / `G:`), the encryption certificate and
+  thumbprint, `PSDscAllowPlainTextPassword = $false`, and, depending on the
+  case, `InstallMaintenanceSolution` and the commented `Schedules` example
+  (uncommented, so the example shipped in the `.psd1` is itself kept compilable).
+
+It then compiles four variants and checks the MOF:
+
+| Variant | Checked |
+|---------|---------|
+| Shipped defaults | Expected resources (services, firewall rules, `SqlSetup`, protocols, logins, roles, memory, MaxDop, certificate import, forced encryption, firewall), their `DependsOn` chain, no dangling `DependsOn`, no Maintenance Solution resource, every credential is a CMS blob, `ContentType="PasswordEncrypted"`, no dummy password in clear text. |
+| `InstallMaintenanceSolution = $true`, no schedule | `MIDDLEWARE_SqlMaintenanceSolution` and its test script present, with their `DependsOn`; **no** `MIDDLEWARE_SqlMaintenanceSchedules`. |
+| Maintenance Solution + example schedules | `MIDDLEWARE_SqlMaintenanceSchedules` and its three SQL files present and chained after the Maintenance Solution; the embedded script creates the schedules; no clear-text password. |
+| Schedules declared, Maintenance Solution disabled | No Maintenance Solution or schedule resource at all. |
+
+The suite is tagged `Compile` and **skips itself** (it never fails) unless it
+runs in Windows PowerShell 5.1, elevated, with the pinned DSC modules installed.
+That is why it is silent on a PowerShell 7 or macOS/Linux workstation. The
+`compile` job turns an all-skipped run into a failure, so a missing prerequisite
+on the runner cannot produce a misleading green check.
+
+To run it on a Windows lab machine (elevated Windows PowerShell 5.1, DSC modules
+installed with `Initialize-DscNode.ps1`):
+
+```powershell
+Import-Module Pester -MinimumVersion 5.3.0
+Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1 -Output Detailed
+```
 
 ## Undoing a release
 

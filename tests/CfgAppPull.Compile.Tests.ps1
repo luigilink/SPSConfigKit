@@ -41,7 +41,7 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
       param([string] $Name, [bool] $CustomReadAccess)
       $transform = {
         param([string] $Text, [bool] $CustomReadAccess, [string] $Leaf)
-        $Text = Edit-Text $Text "(?m)^([ \t]*SourcePath[ \t]*=[ \t]*)'[^']*'" "{G1}'\\PULL\$Leaf'"
+        $Text = Edit-Text $Text "(?m)^([ \t]*SourcePath[ \t]*=[ \t]*)'(?:''|[^'])*'" "{G1}'\\PULL\$Leaf'"
         if ($CustomReadAccess) {
           $Text = Edit-Text $Text "(?m)^([ \t]*ReadAccess[ \t]*=[ \t]*)@\('Authenticated Users'\)" "{G1}@('CONTOSO\svcspssetup', 'CONTOSO\Domain Computers')"
         }

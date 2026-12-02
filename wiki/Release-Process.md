@@ -169,7 +169,7 @@ and never read `scripts/Secrets.psd1`. For the duration of the run each one
 (through `tests/CompileTestHelpers.ps1`):
 
 - creates a throw-away DSC document-encryption certificate (same type as
-  `Initialize-DscEncryption.ps1`) and throw-away TLS certificates (SQL, SWM),
+  `Initialize-DscEncryption.ps1`) and throw-away TLS certificates (SQL, SWM, pull),
   exports their `.cer` to a temporary folder acting as the install share, and
   removes them from the certificate store afterwards;
 - generates a dummy `Secrets.psd1` with random passwords;
@@ -208,8 +208,14 @@ Two variants are compiled:
 
 | Variant | Checked |
 |---------|---------|
-| Shipped defaults | Expected resources (IIS prerequisites and clean-up, IIS and HTTPERR logging, `xDscWebService`, the three request-size settings, registration key file, firewall rule, application pool identity, `SoftwarePackagesShare` folder and share), the `DependsOn` chain (features before the pull service, settings after it), no dangling `DependsOn`, the pull certificate thumbprint used by the PFX import and by the HTTPS endpoint (not the all-zero error placeholder), the share readable by `Authenticated Users`, every credential encrypted, no dummy password in clear text. |
+| Shipped defaults | Expected resources (IIS prerequisites and clean-up, IIS and HTTPERR logging, `xDscWebService`, the three request-size settings, registration key file, firewall rule, application pool identity, `SoftwarePackagesShare` folder and share), the `DependsOn` chain (features before the pull service, settings after it), no dangling `DependsOn`, the pull certificate thumbprint used by the PFX import and by the HTTPS endpoint (not the all-zero error placeholder), the PFX path and the published share path in the local `SoftwarePackages` folder, the share readable by `Authenticated Users` only, every credential encrypted, no dummy password in clear text. |
 | `SoftwarePackagesShare.ReadAccess` overridden | The share script grants read access to the listed accounts only. |
+
+Unlike the other suites, this one also stages the `.cer` in a temporary folder
+directly under the system drive (`C:\CfgCompilePull<8 hex digits>`, removed at
+the end of the run): the pull server reads its certificates locally, from the
+Data drive and the last segment of `SourcePath`, not from the UNC share, and the
+test checks that derivation.
 
 The registration key is written in clear text in the `File` resource that
 publishes `RegistrationKeys.txt` (the file has to contain it): the test does not

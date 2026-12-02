@@ -127,25 +127,51 @@ BeforeDiscovery {
     foreach ($id in $expected[$nodeName]) { @{ NodeName = $nodeName; Id = $id } }
   }
 
-  # Resources a node must NOT contain: the role split of the farm.
-  $unexpectedResources = @(
-    @{ NodeName = 'WFE1'; Id = '[SPFarm]APPLICATION_SpsCreateSPFarm' }
-    @{ NodeName = 'SCH1'; Id = '[SPFarm]APPLICATION_SpsCreateSPFarm' }
-    @{ NodeName = 'APP1'; Id = '[SPFarm]APPLICATION_SpsJoinSPFarm' }
-    @{ NodeName = 'APP1'; Id = '[WaitForAll]PROCESS_SpsWaitForFarmCreated' }
-    @{ NodeName = 'WFE1'; Id = '[SPServiceAppPool]APPLICATION_SpsSvcAppMainServiceAppPool' }
-    @{ NodeName = 'SCH1'; Id = '[SPServiceAppPool]APPLICATION_SpsSvcAppMainServiceAppPool' }
-    @{ NodeName = 'APP1'; Id = '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp' }
-    @{ NodeName = 'WFE1'; Id = '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp' }
-    @{ NodeName = 'APP1'; Id = '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo' }
-    @{ NodeName = 'WFE1'; Id = '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo' }
-    @{ NodeName = 'OOS1'; Id = '[SPInstall]APPLICATION_SpsInstallSharePoint' }
-    @{ NodeName = 'OOS1'; Id = '[SPFarm]APPLICATION_SpsCreateSPFarm' }
-    @{ NodeName = 'APP1'; Id = '[OfficeOnlineServerInstall]APPLICATION_OOSInstallBinaries' }
-    @{ NodeName = 'SCH1'; Id = '[OfficeOnlineServerFarm]APPLICATION_CreateWACFarm' }
-    @{ NodeName = 'APP1'; Id = '[MsiPackage]APPLICATION_SpsWorkflowClientInstall' }
-    @{ NodeName = 'APP1'; Id = '[SPWorkflowService]APPLICATION_SpsWorkflowService' }
-    @{ NodeName = 'APP1'; Id = '[Registry]SYSTEM_SPSAuthServerAllowList' }
+  # Role split: every resource group below may only exist on its allowed nodes.
+  $sharePointOnly = @(
+    '[xCredSSP]SECURITY_CredSSPServer', '[xCredSSP]SECURITY_CredSSPClient', '[SqlAlias]MIDDLEWARE_SqlAlias_ADMIN',
+    '[CertificateImport]MIDDLEWARE_TrustSqlServerCert', '[File]APPLICATION_SpsGetSources', '[SPInstallPrereqs]APPLICATION_SpsInstallPrereqs',
+    '[SPInstall]APPLICATION_SpsInstallSharePoint', '[SPInstallLanguagePack]APPLICATION_SpsLangPack_frfr',
+    '[SPProductUpdate]APPLICATION_SpsCumulativeUpdateUberInstallation', '[SPDistributedCacheService]APPLICATION_SpsEnableDistributedCache'
+  )
+  $oosOnly = @(
+    '[File]APPLICATION_OOSGetSources', '[OfficeOnlineServerInstall]APPLICATION_OOSInstallBinaries',
+    '[OfficeOnlineServerInstallLanguagePack]APPLICATION_OOSInstallLP', '[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU',
+    '[PfxImport]APPLICATION_OOSCertificateImport', '[OfficeOnlineServerFarm]APPLICATION_CreateWACFarm'
+  )
+  # Disabled in the shipped file (Workflow Manager, Edge allowlist), not used by the shipped farm (secondary search
+  # nodes, OOS join): no node may contain them.
+  $absentEverywhere = @(
+    '[File]APPLICATION_SpsWorkflowClientGetSources', '[MsiPackage]APPLICATION_SpsWorkflowClientInstall',
+    '[Log]APPLICATION_SpsWorkflowClient_Completed', '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm',
+    '[WaitForAll]PROCESS_SpsWaitForWorkflowClients', '[SPWorkflowService]APPLICATION_SpsWorkflowService',
+    '[Log]APPLICATION_SpsWorkflow_Completed', '[Registry]SYSTEM_SPSAuthServerAllowList',
+    '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm'
+  )
+  $roleGroups = @(
+    @{ Group = 'master'; Allowed = @('APP1'); Ids = $master }
+    @{ Group = 'joining node'; Allowed = @('WFE1', 'SCH1'); Ids = $joined }
+    @{ Group = 'search'; Allowed = @('SCH1'); Ids = $search }
+    @{ Group = 'Office Online Server'; Allowed = @('OOS1'); Ids = $oosOnly }
+    @{ Group = 'SharePoint'; Allowed = @('APP1', 'WFE1', 'SCH1'); Ids = $sharePointOnly }
+    @{ Group = 'disabled or unused'; Allowed = @(); Ids = $absentEverywhere }
+  )
+  $roleChecks = foreach ($group in $roleGroups) {
+    foreach ($nodeName in 'APP1', 'WFE1', 'SCH1', 'OOS1') {
+      if ($nodeName -notin $group.Allowed) { @{ NodeName = $nodeName; Group = $group.Group; Ids = $group.Ids } }
+    }
+  }
+
+  # Properties of the farm resources, of the distributed cache and of the Central Administration binding.
+  $farms = @(
+    @{ NodeName = 'APP1'; Id = '[SPFarm]APPLICATION_SpsCreateSPFarm'; ServerRole = 'Application'; RunCentralAdmin = 'True' }
+    @{ NodeName = 'WFE1'; Id = '[SPFarm]APPLICATION_SpsJoinSPFarm'; ServerRole = 'WebFrontEndWithDistributedCache'; RunCentralAdmin = 'False' }
+    @{ NodeName = 'SCH1'; Id = '[SPFarm]APPLICATION_SpsJoinSPFarm'; ServerRole = 'Search'; RunCentralAdmin = 'False' }
+  )
+  $caches = @(
+    @{ NodeName = 'APP1'; Ensure = 'Absent'; Size = '2048'; Order = @(); Farm = '[SPFarm]APPLICATION_SpsCreateSPFarm' }
+    @{ NodeName = 'WFE1'; Ensure = 'Present'; Size = '2048'; Order = @('WFE1'); Farm = '[SPFarm]APPLICATION_SpsJoinSPFarm' }
+    @{ NodeName = 'SCH1'; Ensure = 'Absent'; Size = '1024'; Order = @(); Farm = '[SPFarm]APPLICATION_SpsJoinSPFarm' }
   )
 }
 
@@ -202,8 +228,20 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:Mof[$NodeName].Ids | Should -Contain $Id
     }
 
-    It '<NodeName> does not contain <Id>' -ForEach $unexpectedResources {
-      $script:Mof[$NodeName].Ids | Should -Not -Contain $Id
+    It '<NodeName> contains none of the <Group> resources' -ForEach $roleChecks {
+      $present = @($Ids | Where-Object { $_ -in $script:Mof[$NodeName].Ids })
+      $present.Count | Should -Be 0 -Because ("$NodeName must not contain: " + ($present -join ', '))
+    }
+
+    It 'generates exactly one MOF per node of the farm, and an LCM meta MOF carrying the encryption certificate' {
+      $names = @(Get-ChildItem -LiteralPath $script:MofFolder -Filter '*.mof' | Where-Object { $_.Name -notlike '*.meta.mof' } |
+          ForEach-Object { $_.BaseName } | Sort-Object)
+      ($names -join ',') | Should -Be 'APP1,OOS1,SCH1,WFE1'
+      foreach ($nodeName in $names) {
+        $meta = Join-Path $script:MofFolder ($nodeName + '.meta.mof')
+        Test-Path -LiteralPath $meta | Should -BeTrue -Because "$nodeName needs a meta MOF"
+        (Get-Content -LiteralPath $meta -Raw) | Should -Match ('CertificateID\s*=\s*"' + $script:Env.DscThumbprint + '"')
+      }
     }
 
     It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
@@ -256,32 +294,108 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       }
     }
 
+    It '<NodeName> sets the farm role, the Central Administration and the encryption level of <Id>' -ForEach $farms {
+      $block = ($script:Mof[$NodeName].Resources | Where-Object { $_.Id -eq $Id }).Text
+      Get-MofValue -Block $block -Name 'ServerRole' | Should -Be $ServerRole
+      Get-MofValue -Block $block -Name 'RunCentralAdmin' | Should -Be $RunCentralAdmin
+      Get-MofValue -Block $block -Name 'DatabaseConnectionEncryption' | Should -Be 'Optional'
+      $block | Should -Not -Match 'DatabaseServerCertificateHostName' -Because 'the property must be omitted when no host name is configured'
+    }
+
+    It 'serves Central Administration over HTTPS on the master, bound to the Central Administration certificate' {
+      $resources = $script:Mof['APP1'].Resources
+      $farm = ($resources | Where-Object { $_.Id -eq '[SPFarm]APPLICATION_SpsCreateSPFarm' }).Text
+      Get-MofValue -Block $farm -Name 'CentralAdministrationUrl' | Should -Be 'https://sharepoint-admin.contoso.com'
+      Get-MofValue -Block $farm -Name 'CentralAdministrationPort' | Should -Be '443'
+      $email = ($resources | Where-Object { $_.Id -eq '[SPOutgoingEmailSettings]APPLICATION_OutgoingEmailCA' }).Text
+      Get-MofValue -Block $email -Name 'WebAppUrl' | Should -Be 'https://sharepoint-admin.contoso.com'
+      $bind = Get-DecodedBlock -Resource $resources -Id '[Script]APPLICATION_SpsBindCentralAdminCertificate'
+      $thumbprint = $script:Env.Thumbprint['SharePointAdmin']
+      @([regex]::Matches($bind, [regex]::Escape($thumbprint))).Count | Should -BeGreaterOrEqual 2 -Because 'both the test and the set script must use the thumbprint'
+      $bind | Should -Match 'sharepoint-admin\.contoso\.com'
+    }
+
+    It 'provisions the distributed cache on <NodeName> as the farm role requires' -ForEach $caches {
+      $block = ($script:Mof[$NodeName].Resources | Where-Object { $_.Id -eq '[SPDistributedCacheService]APPLICATION_SpsEnableDistributedCache' })
+      Get-MofValue -Block $block.Text -Name 'Ensure' | Should -Be $Ensure
+      Get-MofValue -Block $block.Text -Name 'CacheSizeInMB' | Should -Be $Size
+      @(Get-MofValue -Block $block.Text -Name 'ServerProvisionOrder') -join ',' | Should -Be ($Order -join ',') -Because 'only the cache nodes are provisioned in order (#75)'
+      $block.DependsOn | Should -Contain $Farm
+    }
+
+    It 'makes the joining nodes wait for the cumulative update before they join the farm: <_>' -ForEach 'WFE1', 'SCH1' {
+      ($script:Mof[$_].Resources | Where-Object { $_.Id -eq '[SPFarm]APPLICATION_SpsJoinSPFarm' }).DependsOn |
+        Should -Contain '[SPProductUpdate]APPLICATION_SpsCumulativeUpdateUberInstallation'
+    }
+
+    It 'allows only the allowlisted managed accounts and the SharePoint certificates on the master' {
+      $ids = $script:Mof['APP1'].Ids
+      (@($ids | Where-Object { $_ -like '`[SPManagedAccount`]*' }) | Sort-Object) -join ',' |
+        Should -Be '[SPManagedAccount]APPLICATION_SpsManagedAccount_FARM,[SPManagedAccount]APPLICATION_SpsManagedAccount_IISAPP,[SPManagedAccount]APPLICATION_SpsManagedAccount_SEARCH'
+      (@($ids | Where-Object { $_ -like '`[SPCertificate`]*' }) | Sort-Object) -join ',' |
+        Should -Be '[SPCertificate]APPLICATION_SpsPFXCert_SharePointAdminCert,[SPCertificate]APPLICATION_SpsPFXCert_SharePointCert'
+    }
+
+    It 'imports the AD sync connection from the configured forest and organizational unit' {
+      $block = ($script:Mof['APP1'].Resources | Where-Object { $_.Id -eq '[SPUserProfileSyncConnection]APPLICATION_SpsSvcAppUserProfileSyncConnection' })
+      Get-MofValue -Block $block.Text -Name 'Name' | Should -Be 'contoso-com'
+      Get-MofValue -Block $block.Text -Name 'Forest' | Should -Be 'contoso.com'
+      Get-MofValue -Block $block.Text -Name 'ConnectionType' | Should -Be 'ActiveDirectory'
+      @(Get-MofValue -Block $block.Text -Name 'IncludedOUs') -join ',' | Should -Be 'OU=INT,DC=contoso,DC=com'
+      $block.DependsOn | Should -Contain '[SPUserProfileServiceApp]APPLICATION_SpsSvcAppUserProfileServiceApp'
+    }
+
     It 'waits for the other search nodes only when there are some (none in the shipped farm)' {
       $script:Mof['SCH1'].Ids | Should -Not -Contain '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin'
     }
 
-    It 'installs the Office Online Server farm on its master and imports its certificate first' {
+    It 'installs, patches and imports the certificate of Office Online Server before creating its farm' {
       $dependsOn = @{}
       foreach ($resource in $script:Mof['OOS1'].Resources) { $dependsOn[$resource.Id] = $resource.DependsOn }
+      $dependsOn['[OfficeOnlineServerInstall]APPLICATION_OOSInstallBinaries'] | Should -Contain '[File]APPLICATION_OOSGetSources'
       $dependsOn['[OfficeOnlineServerInstallLanguagePack]APPLICATION_OOSInstallLP'] | Should -Contain '[OfficeOnlineServerInstall]APPLICATION_OOSInstallBinaries'
+      $dependsOn['[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU'] | Should -Contain '[OfficeOnlineServerInstallLanguagePack]APPLICATION_OOSInstallLP'
+      $dependsOn['[PfxImport]APPLICATION_OOSCertificateImport'] | Should -Contain '[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU'
       $dependsOn['[OfficeOnlineServerFarm]APPLICATION_CreateWACFarm'] | Should -Contain '[PfxImport]APPLICATION_OOSCertificateImport'
+      $cu = ($script:Mof['OOS1'].Resources | Where-Object { $_.Id -eq '[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU' }).Text
+      @(Get-MofValue -Block $cu -Name 'Servers') -join ',' | Should -Be 'OOS1' -Because 'the cumulative update must target every Office Online Server node'
     }
 
-    It 'uses the thumbprint of each certificate, not the all-zero error placeholder' {
-      $sql = Get-DecodedBlock -Resource $script:Mof['APP1'].Resources -Id '[CertificateImport]MIDDLEWARE_TrustSqlServerCert'
-      $sql.Contains($script:Env.Thumbprint['SQLServer']) | Should -BeTrue
-      $admin = Get-DecodedBlock -Resource $script:Mof['APP1'].Resources -Id '[Script]APPLICATION_SpsBindCentralAdminCertificate'
-      $admin.Contains($script:Env.Thumbprint['SharePointAdmin']) | Should -BeTrue
-      $oos = Get-DecodedBlock -Resource $script:Mof['OOS1'].Resources -Id '[PfxImport]APPLICATION_OOSCertificateImport'
-      $oos.Contains($script:Env.Thumbprint['OfficeOnline']) | Should -BeTrue
-      foreach ($nodeName in 'APP1', 'WFE1', 'SCH1', 'OOS1') {
-        $script:Mof[$nodeName].Text | Should -Not -Match '"0{40}"' -Because "$nodeName must not carry the thumbprint of an unreadable certificate"
+    It 'trusts the SQL certificate in the machine root store on every SharePoint node: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
+      $block = ($script:Mof[$_].Resources | Where-Object { $_.Id -eq '[CertificateImport]MIDDLEWARE_TrustSqlServerCert' }).Text
+      Get-MofValue -Block $block -Name 'Thumbprint' | Should -Be $script:Env.Thumbprint['SQLServer']
+      Get-MofValue -Block $block -Name 'Path' | Should -Be ($script:Env.Share + '\SQLServer.cer')
+      Get-MofValue -Block $block -Name 'Store' | Should -Be 'Root'
+      Get-MofValue -Block $block -Name 'Location' | Should -Be 'LocalMachine'
+    }
+
+    It 'uses the thumbprint of its own certificate for the web application and Office Online Server' {
+      $web = ($script:Mof['APP1'].Resources | Where-Object { $_.Id -eq '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint' }).Text
+      Get-MofValue -Block $web -Name 'CertificateThumbprint' | Should -Be $script:Env.Thumbprint['SharePoint']
+      $oos = ($script:Mof['OOS1'].Resources | Where-Object { $_.Id -eq '[PfxImport]APPLICATION_OOSCertificateImport' }).Text
+      Get-MofValue -Block $oos -Name 'Thumbprint' | Should -Be $script:Env.Thumbprint['OfficeOnline']
+    }
+
+    It 'never carries the all-zero thumbprint of an unreadable certificate: <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
+      $script:Mof[$_].Text | Should -Not -Match '0{40}'
+    }
+
+    It 'derives the PFX paths from the share root' {
+      foreach ($case in @(
+          @{ Node = 'APP1'; Id = '[SPCertificate]APPLICATION_SpsPFXCert_SharePointCert'; Property = 'CertificateFilePath'; File = 'SharePoint.pfx' }
+          @{ Node = 'APP1'; Id = '[SPCertificate]APPLICATION_SpsPFXCert_SharePointAdminCert'; Property = 'CertificateFilePath'; File = 'SharePointAdmin.pfx' }
+          @{ Node = 'OOS1'; Id = '[PfxImport]APPLICATION_OOSCertificateImport'; Property = 'Path'; File = 'OfficeOnline.pfx' })) {
+        $block = ($script:Mof[$case.Node].Resources | Where-Object { $_.Id -eq $case.Id }).Text
+        Get-MofValue -Block $block -Name $case.Property | Should -Be ($script:Env.Share + '\' + $case.File)
       }
     }
 
-    It 'derives the certificate paths from the share root' {
-      $pfx = Get-DecodedBlock -Resource $script:Mof['APP1'].Resources -Id '[SPCertificate]APPLICATION_SpsPFXCert_SharePointCert'
-      $pfx.Contains('CertificateFilePath = "' + $script:Env.Share + '\SharePoint.pfx"') | Should -BeTrue
+    It 'runs the Central Administration binding with an encrypted setup credential' {
+      $block = ($script:Mof['APP1'].Resources | Where-Object { $_.Id -eq '[Script]APPLICATION_SpsBindCentralAdminCertificate' }).Text
+      $credential = Get-MofCredential -MofText $script:Mof['APP1'].Text -Block $block -Property 'PsDscRunAsCredential'
+      $credential | Should -Not -BeNullOrEmpty
+      $credential.UserName | Should -Be 'CONTOSO\svcspssetup'
+      $credential.Encrypted | Should -BeTrue
     }
 
     It 'encrypts every credential and leaks no clear-text password: <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {

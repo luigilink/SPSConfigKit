@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     built from `Secrets.sample.psd1` (every entry kept, a random password each, no real secret), then checks one
     MOF per node: the resources of each role, the farm created on the master only and joined by the other nodes
     after their `WaitForAll`, the search topology on the search node only, the Office Online Server farm, the
-    `DependsOn` chains, the certificate thumbprints, credentials encrypted, no clear-text password.
+    farm settings (role, Central Administration over HTTPS, encryption level), the distributed cache provisioning
+    (#75), the `DependsOn` chains, the certificate thumbprints and stores, credentials encrypted, no clear-text
+    password.
     `tests/CompileTestHelpers.ps1` can now build the dummy secrets from a template. The two next steps (the
     configuration variants, then the compilation failures on an invalid configuration) have their own pull request.
 

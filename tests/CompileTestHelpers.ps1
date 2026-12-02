@@ -58,6 +58,8 @@ function New-CompileTestEnvironment {
     [hashtable[]] $User = @(),
     [string] $SecretsTemplate
   )
+  if ($SecretsTemplate -and ($Account.Count -gt 0 -or $User.Count -gt 0)) { throw 'Use either -SecretsTemplate or -Account / -User, not both.' }
+  if (-not $SecretsTemplate -and $Account.Count -eq 0) { throw 'Either -SecretsTemplate or -Account is required.' }
   $work = Join-Path ([System.IO.Path]::GetTempPath()) ('CfgCompile-' + [guid]::NewGuid().ToString('N'))
   $share = Join-Path $work 'share'
   New-Item -ItemType Directory -Path $share -Force | Out-Null
@@ -87,9 +89,8 @@ function New-CompileTestEnvironment {
         $passwords.Add($password)
         return $m.Groups[1].Value + "'" + $password + "'"
       }
-      $template = Get-Content -LiteralPath $SecretsTemplate -Raw
-      $secretsText = [regex]::Replace($template, "(?m)^([ \t]*Password[ \t]*=[ \t]*)'[^']*'", $evaluator)
-      if ($passwords.Count -eq 0) { throw "No Password entry found in the secrets template $SecretsTemplate" }
+      $template = Get-Content -LiteralPath $SecretsTemplate -Raw -ErrorAction Stop
+      $secretsText = [regex]::Replace($template, "(?m)^([ \t]*Password[ \t]*=[ \t]*)'(?:''|[^'])*'", $evaluator, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     }
     else {
       $secretsText = "@{`r`n  serviceAccounts = @(`r`n"
@@ -113,6 +114,13 @@ function New-CompileTestEnvironment {
     }
     $secretsPath = Join-Path $work 'Secrets.psd1'
     [System.IO.File]::WriteAllText($secretsPath, $secretsText, (New-Object System.Text.UTF8Encoding $true))
+    # Every account and user of the generated file must carry one of the dummy passwords.
+    $parsed = Import-PowerShellDataFile -LiteralPath $secretsPath
+    $entries = @($parsed.serviceAccounts) + @($parsed.users | Where-Object { $_ })
+    $kept = @($entries | Where-Object { $_.Password -notin $passwords })
+    if ($entries.Count -eq 0 -or $kept.Count -gt 0) {
+      throw ('The generated secrets file keeps a password that is not a dummy: ' + (($kept | ForEach-Object { $_.Name }) -join ', '))
+    }
 
     return [pscustomobject]@{
       Work           = $work
@@ -212,3 +220,31 @@ function Get-DanglingDependsOn {
   $ids = @($Resource | ForEach-Object { $_.Id })
   @($Resource | ForEach-Object { $_.DependsOn } | Where-Object { $_ -notin $ids } | Select-Object -Unique)
 }
+
+# Value of a simple property of a resource block (see Get-MofResource): the decoded string, or the
+# decoded items of an array. Not meant for multi-line script bodies.
+function Get-MofValue {
+  param([string] $Block, [string] $Name)
+  $match = [regex]::Match($Block, '(?ms)^[ \t]*' + [regex]::Escape($Name) + '[ \t]*=[ \t]*(?<v>.*?);[ \t]*\r?$')
+  if (-not $match.Success) { return $null }
+  $value = $match.Groups['v'].Value.Trim()
+  $decode = { param($text) ($text -replace '\\\\', '\') -replace '\\"', '"' }
+  if ($value.StartsWith('{')) {
+    return @([regex]::Matches($value, '"((?:[^"\\]|\\.)*)"') | ForEach-Object { & $decode $_.Groups[1].Value })
+  }
+  return (& $decode $value.Trim('"'))
+}
+
+# Credential referenced by a property of a resource block: its user name and whether its password is a CMS blob.
+function Get-MofCredential {
+  param([string] $MofText, [string] $Block, [string] $Property)
+  $reference = [regex]::Match($Block, [regex]::Escape($Property) + '\s*=\s*\$(?<alias>MSFT_Credential\w+)')
+  if (-not $reference.Success) { return $null }
+  $alias = [regex]::Escape($reference.Groups['alias'].Value)
+  $body = [regex]::Match($MofText, '(?s)instance of MSFT_Credential as \$' + $alias + '\s*\{(?<body>.*?)\};').Groups['body'].Value
+  [pscustomobject]@{
+    UserName  = [regex]::Match($body, 'UserName\s*=\s*"(?<v>[^"]*)"').Groups['v'].Value -replace '\\\\', '\'
+    Encrypted = $body -match 'Password\s*=\s*"-----BEGIN CMS-----'
+  }
+}
+

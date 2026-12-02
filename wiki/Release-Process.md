@@ -157,7 +157,7 @@ PSScriptAnalyzer is not part of the workflow yet.
 > which the suite rejects on purpose. It validates a real configuration, run it
 > yourself before compiling (see [Configuration](Configuration)). The SharePoint
 > configuration has its own compilation test, which compiles the shipped file
-> with a dummy product key (see `CfgAppSps` below).
+> as it is, placeholder product key included (see `CfgAppSps` below).
 
 ### The compilation tests
 
@@ -170,7 +170,7 @@ and never read `scripts/Secrets.psd1`. For the duration of the run each one
 (through `tests/CompileTestHelpers.ps1`):
 
 - creates a throw-away DSC document-encryption certificate (same type as
-  `Initialize-DscEncryption.ps1`) and throw-away TLS certificates (SQL, SWM, pull),
+  `Initialize-DscEncryption.ps1`) and throw-away TLS certificates (SQL, SWM, pull, SharePoint, Central Administration, Office Online),
   exports their `.cer` to a temporary folder acting as the install share, and
   removes them from the certificate store afterwards;
 - generates a dummy `Secrets.psd1` with random passwords (for `CfgAppSps`, from
@@ -248,11 +248,19 @@ configuration come next.
 | Check | Detail |
 |-------|--------|
 | Resources per role | Every node contains the common resources (services, firewall scripts, RSAT, completion marker); the three SharePoint nodes the installation chain (prerequisites, binaries, language pack, cumulative update, SQL aliases, CredSSP, SQL certificate trust, IIS); the master the farm, managed accounts, certificates, service applications, web application, sites, My Site, user profile and Office Online binding; the search node the search service application, topology and content sources; the OOS node the installation and farm. |
-| Role split | The farm is created on the master only, the other SharePoint nodes join it, the service application pool is on the master only, the search service application and topology on the search node only, the OOS resources on the OOS node only. No Workflow Manager resource and no Edge allowlist while they are disabled. |
-| Ordering | The `DependsOn` chains of the installation and of the farm creation; each non-master node waits (`WaitForAll`) for the farm marker of the master before joining; the search service application waits for the farm join of the search node. No dangling `DependsOn` in any MOF. |
+| Role split | Each group of resources exists on its nodes only and on no other node: the master resources on the master, the join and its wait on the two other SharePoint nodes, the search resources on the search node, the OOS resources on the OOS node, the SharePoint installation on the three SharePoint nodes. Nothing disabled or unused in the shipped farm (Workflow Manager, Edge allowlist, wait for secondary search nodes, OOS join) appears in any MOF. The farm is exactly four node MOFs, each with an LCM meta MOF carrying the encryption certificate. |
+| Farm settings | `ServerRole`, `RunCentralAdmin` and `DatabaseConnectionEncryption` of each `SPFarm`, without `DatabaseServerCertificateHostName` while no host name is configured; Central Administration over HTTPS (URL, port, outgoing e-mail URL, binding script with the certificate thumbprint and a setup credential encrypted). |
+| Distributed cache | Provisioned (`Present`, in order, only the cache node in `ServerProvisionOrder`) on the cache node and removed (`Absent`) on the others, each after its farm creation or join (#75). |
+| Ordering | The `DependsOn` chains of the installation (the joining nodes also wait for the cumulative update) and of the Office Online Server chain (binaries, language pack, cumulative update for `AllServers`, certificate, farm); each non-master node waits (`WaitForAll`) for the farm marker of the master before joining; the search service application waits for the farm join of the search node. No dangling `DependsOn` in any MOF. |
+| Accounts and sync | Only the allowlisted managed accounts and the two SharePoint certificates on the master; the AD import connection (forest, organizational unit) after the user profile service. |
 | Search topology | The six components are placed on the search node only, and the index directory is derived from the data drive. |
-| Certificates | The thumbprint of the SQL, Central Administration and Office Online certificates is used (never the all-zero error placeholder), and the PFX paths are derived from the share root. |
+| Certificates | The SQL certificate trusted in `LocalMachine\Root` on every SharePoint node, the thumbprint of the web application and Office Online Server certificates, no all-zero error placeholder in any MOF, PFX paths derived from the share root. |
 | Secrets | Every credential of every MOF is encrypted and no dummy password appears in clear text. |
+
+The data and log drive letters of the shipped file are both replaced by the
+system drive in the temporary copy (the runner has no `F:` / `G:`), so the test
+cannot tell the data drive from the log drive: the index directory check proves
+that the path is derived from a drive and the folder, not which drive.
 
 #### Running and skipping
 

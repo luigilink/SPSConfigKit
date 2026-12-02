@@ -119,8 +119,7 @@ Run the parameterless suites locally (Pester 5.3 or later):
 Install-Module Pester -MinimumVersion 5.3.0 -Scope CurrentUser -Force -SkipPublisherCheck
 $config = New-PesterConfiguration
 $config.Run.Path = '.\tests'
-$config.Run.ExcludePath = @('*ConfigData.Tests.ps1', '*MofEncryption.Tests.ps1')   # need parameters: use their driver
-$config.Filter.ExcludeTag = @('Compile')                                          # needs Windows PowerShell 5.1 + DSC modules
+$config.Run.ExcludePath = @('*ConfigData.Tests.ps1', '*MofEncryption.Tests.ps1', '*.Compile.Tests.ps1')   # parameterised suites use their driver; Compile needs Windows PowerShell 5.1 + DSC modules
 Invoke-Pester -Configuration $config
 ```
 

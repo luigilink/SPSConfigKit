@@ -34,6 +34,8 @@ BeforeDiscovery {
   }
 }
 
+if ($skipCompile) { Write-Warning "Skipping CfgAppSql compilation tests: $skipCompile" }
+
 # Nothing runs outside this Describe, so a skipped run never creates certificates or files.
 Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
 
@@ -57,6 +59,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     # Only the public .cer is read at compile time.
     $sqlCert = New-SelfSignedCertificate -DnsName 'sql1.contoso.local' -NotAfter (Get-Date).AddDays(2) -CertStoreLocation Cert:\CurrentUser\My
     $script:Certificates += $sqlCert
+    $script:SqlThumbprint = $sqlCert.Thumbprint
     Export-Certificate -Cert $sqlCert -FilePath (Join-Path $script:Share 'SQLServer.cer') | Out-Null
 
     # Dummy secrets (UserNames match CfgAppSql.psd1).
@@ -83,7 +86,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       param([string] $Text, [string] $Pattern, [string] $Replacement)
       if ($Text -notmatch $Pattern) { throw "Pattern not found in CfgAppSql.psd1 (did the shipped file change?): $Pattern" }
       $evaluator = [System.Text.RegularExpressions.MatchEvaluator] { param($m) $Replacement.Replace('{G1}', $m.Groups[1].Value) }
-      return [regex]::Replace($Text, $Pattern, $evaluator)
+      return [regex]::Replace($Text, $Pattern, $evaluator, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     }
 
     # Builds a patched copy of CfgAppSql.psd1 and returns its path.
@@ -119,6 +122,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
           }
         }
         if (-not $found) { throw 'The commented Schedules example was not found in CfgAppSql.psd1.' }
+        if ($inExample) { throw 'The closing "# )" of the commented Schedules example was not found in CfgAppSql.psd1.' }
         $text = $out -join "`r`n"
       }
       $path = Join-Path $script:Work ($Name + '.psd1')
@@ -229,6 +233,12 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
 
     It 'does not contain any Maintenance Solution resource' {
       @($script:Ids | Where-Object { $_ -like '*Maintenance*' }).Count | Should -Be 0
+    }
+
+    It 'binds the SQL certificate thumbprint, not the error placeholder' {
+      $text = Get-Content -LiteralPath $script:MofFile -Raw
+      $text | Should -Match $script:SqlThumbprint
+      $text | Should -Not -Match '"0{40}"'
     }
 
     It 'encrypts every credential and leaks no clear-text password' {

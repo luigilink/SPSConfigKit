@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `.\tests\Invoke-MofEncryptionTest.ps1`; the README, the wiki and the script comments are updated.
     The history below keeps the old `scripts/test` paths.
 
+- Add a `.gitattributes` for line endings and encoding (#123)
+  - Same policy as the other luigilink projects: LF by default, CRLF checkout for `*.ps1` / `*.psm1` / `*.psd1`
+    (stored as UTF-8 with BOM, required by Windows PowerShell 5.1), LF for YAML, Markdown and JSON. The checkout
+    no longer depends on each contributor's `core.autocrlf`. `CfgAppPull.ps1` and `CfgAppPull.psd1`, the only two
+    files committed with CRLF, are renormalized: only their line endings change, not their content.
+
 ### Fixed
 
 - Fix the `SearchTopology` static test that failed on every run (#121)

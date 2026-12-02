@@ -244,7 +244,7 @@ is checked separately, then four variants of the configuration are compiled
 from temporary copies of the `.psd1`. The compilation failures on an invalid
 configuration are the last step and come next.
 
-#### Shipped farm
+##### Shipped farm
 
 | Check | Detail |
 |-------|--------|
@@ -258,7 +258,7 @@ configuration are the last step and come next.
 | Certificates | The SQL certificate trusted in `LocalMachine\Root` on every SharePoint node, the thumbprint of the web application and Office Online Server certificates, no all-zero error placeholder in any MOF, PFX paths derived from the share root. |
 | Secrets | Every credential of every MOF is encrypted and no dummy password appears in clear text. |
 
-#### Variants
+##### Variants
 
 | Variant | Checked |
 |---------|---------|

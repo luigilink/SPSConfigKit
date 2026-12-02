@@ -483,6 +483,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
         $topology.Text | Should -Match ($component + '\s*=\s*\{\s*"APP1"\s*\}') -Because "$component must be placed on APP1"
       }
       $topology.Text | Should -Not -Match '"WFE1"|"OOS1"'
+      $topology.DependsOn | Should -Contain '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp'
       $app = Get-SpsResource -Mof $script:Two -NodeName 'APP1' -Id '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp'
       $app.DependsOn | Should -Contain '[Log]APPLICATION_SPSMaster_Completed'
       $app.DependsOn | Should -Not -Contain '[Log]APPLICATION_SPSNoMaster_Completed'
@@ -502,7 +503,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     BeforeAll {
       $folder = Invoke-SpsCompile -Name 'workflow' -Transform {
         param([string] $Text)
-        Edit-Text $Text '(?m)^([ \t]*Enabled[ \t]*=[ \t]*)\$false' '{G1}$true'
+        Edit-Text $Text '(?ms)(Workflow[ \t]*=[ \t]*@\{[ \t]*\n(?:[ \t]*#[^\n]*\n)*[ \t]*Enabled[ \t]*=[ \t]*)\$false' '{G1}$true'
       }
       $script:Wf = Read-SpsMof -Folder $folder
     }
@@ -510,14 +511,21 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'installs the Workflow Manager client from the share on every SharePoint node: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
       $file = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[File]APPLICATION_SpsWorkflowClientGetSources'
       Get-MofValue -Block $file.Text -Name 'SourcePath' | Should -Be ($script:Env.Share + '\SWM\BIN\sharepointworkflowmanagerclient_x64.msi')
+      Get-MofValue -Block $file.Text -Name 'DestinationPath' | Should -Be ($env:SystemDrive + '\SoftwarePackages\SWM\BIN\sharepointworkflowmanagerclient_x64.msi')
+      Get-MofValue -Block $file.Text -Name 'Ensure' | Should -Be 'Present'
       $msi = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
+      Get-MofValue -Block $msi.Text -Name 'Path' | Should -Be (Get-MofValue -Block $file.Text -Name 'DestinationPath') -Because 'the MSI must be installed from the file that was copied'
+      Get-MofValue -Block $msi.Text -Name 'Ensure' | Should -Be 'Present'
       $msi.DependsOn | Should -Contain '[File]APPLICATION_SpsWorkflowClientGetSources'
       Get-MofValue -Block $msi.Text -Name 'ProductId' | Should -Be '{CE257EBF-44F7-4CDD-8AB5-08DDE86FE024}'
       (Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[Log]APPLICATION_SpsWorkflowClient_Completed').DependsOn | Should -Contain '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
     }
 
-    It 'does not install the client on Office Online Server' {
-      $script:Wf['OOS1'].Ids | Should -Not -Contain '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
+    It 'generates the four node MOFs and installs no client on Office Online Server' {
+      (($script:Wf.Keys | Sort-Object) -join ',') | Should -Be 'APP1,OOS1,SCH1,WFE1'
+      foreach ($id in '[File]APPLICATION_SpsWorkflowClientGetSources', '[MsiPackage]APPLICATION_SpsWorkflowClientInstall', '[Log]APPLICATION_SpsWorkflowClient_Completed') {
+        $script:Wf['OOS1'].Ids | Should -Not -Contain $id
+      }
     }
 
     It 'makes the master wait for the SWM server and for the clients of the other nodes before registering the farm' {
@@ -611,6 +619,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $resources = $script:Opt['APP1'].Resources
       $script:Opt['APP1'].Ids | Should -Not -Contain '[Script]APPLICATION_SpsBindCentralAdminCertificate'
       $farm = ($resources | Where-Object { $_.Id -eq '[SPFarm]APPLICATION_SpsCreateSPFarm' }).Text
+      Get-MofValue -Block $farm -Name 'RunCentralAdmin' | Should -Be 'True'
       Get-MofValue -Block $farm -Name 'CentralAdministrationPort' | Should -Be '8080'
       Get-MofValue -Block $farm -Name 'CentralAdministrationUrl' | Should -BeNullOrEmpty
       $email = ($resources | Where-Object { $_.Id -eq '[SPOutgoingEmailSettings]APPLICATION_OutgoingEmailCA' }).Text
@@ -626,6 +635,10 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
 
     It 'writes the Edge allowlist on every node and completes after it: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
       $registry = Get-SpsResource -Mof $script:Opt -NodeName $_ -Id '[Registry]SYSTEM_SPSAuthServerAllowList'
+      Get-MofValue -Block $registry.Text -Name 'Key' | Should -Be 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge'
+      Get-MofValue -Block $registry.Text -Name 'ValueName' | Should -Be 'AuthServerAllowlist'
+      Get-MofValue -Block $registry.Text -Name 'ValueType' | Should -Be 'String'
+      Get-MofValue -Block $registry.Text -Name 'Ensure' | Should -Be 'Present'
       @(Get-MofValue -Block $registry.Text -Name 'ValueData') -join ',' | Should -Be '*.contoso.com'
       (Get-SpsResource -Mof $script:Opt -NodeName $_ -Id '[Log]SYSTEM_AllNodes_Completed').DependsOn | Should -Contain '[Registry]SYSTEM_SPSAuthServerAllowList'
     }

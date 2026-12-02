@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a compilation test for `CfgAppPull` in the CI (#127)
+  - New `tests/CfgAppPull.Compile.Tests.ps1`, same approach and shared helpers as `CfgAppSql` and `CfgAppSwm`
+    (dummy secrets and throw-away certificates, no real secret): it compiles `CfgAppPull.ps1`, then checks the MOF:
+    expected resources, `DependsOn` (features before the pull service, its settings after it), the pull
+    certificate thumbprint in the PFX import and the HTTPS endpoint, the `SoftwarePackagesShare` read access
+    (default and overridden `ReadAccess`), credentials encrypted, no clear-text password. The `compile` job picks
+    the new test up without any workflow change.
+
 - Add a compilation test for `CfgAppSwm` in the CI (#125)
   - New `tests/CfgAppSwm.Compile.Tests.ps1`, same approach as `CfgAppSql` (dummy secrets and throw-away
     certificates in a temporary folder, no real secret): it compiles `CfgAppSwm.ps1` with and without

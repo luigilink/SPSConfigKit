@@ -75,7 +75,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     foreach ($account in $accounts) {
       $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
       $script:DummyPasswords += $password
-      $secretsText += "    @{ Name = '{0}'; UserName = '{1}'; Password = '{2}' }`r`n" -f $account.Name, $account.UserName, $password
+      $secretsText += "    @{ Name = '$($account.Name)'; UserName = '$($account.UserName)'; Password = '$password' }`r`n"
     }
     $secretsText += "  )`r`n}`r`n"
     $script:SecretsPath = Join-Path $script:Work 'Secrets.psd1'

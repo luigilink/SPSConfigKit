@@ -1,0 +1,229 @@
+<#
+.SYNOPSIS
+  Compiles scripts/pdc/CfgAppPdc.ps1 with dummy secrets and certificates and asserts on the MOF.
+
+.NOTES
+  Skipped outside an elevated Windows PowerShell 5.1 with the DSC modules installed.
+  Details: wiki/Release-Process.md ("The compilation tests").
+#>
+
+BeforeDiscovery {
+  . (Join-Path $PSScriptRoot 'CompileTestHelpers.ps1')
+  $skipCompile = Get-CompileSkipReason -ScriptPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/pdc/CfgAppPdc.ps1')
+  if ($skipCompile) { Write-Warning "Skipping CfgAppPdc compilation tests: $skipCompile" }
+}
+
+# Nothing runs outside this Describe, so a skipped run never creates certificates or files.
+Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
+
+  BeforeAll {
+    . (Join-Path $PSScriptRoot 'CompileTestHelpers.ps1')
+    $script:ConfigScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/pdc/CfgAppPdc.ps1'
+    $script:ConfigData = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/pdc/CfgAppPdc.psd1'
+    $script:CertificateNames = 'DscPullCert', 'SharePointCert', 'SharePointAdminCert', 'SharePointWorkflowCert', 'OfficeOnlineCert', 'SQLServerCert'
+    $script:Env = New-CompileTestEnvironment -Account (@(
+        @{ Name = 'ADSETUP'; UserName = 'CONTOSO\svcadsetup'; IsAdAccount = $false }
+        @{ Name = 'ADSAFEMODE'; UserName = 'DSRM'; IsAdAccount = $false }
+        @{ Name = 'SQLSERVER'; UserName = 'CONTOSO\svcsqlserver' }
+        @{ Name = 'ADSYNC'; UserName = 'CONTOSO\svcspsadsync' }
+      ) + @($script:CertificateNames | ForEach-Object { @{ Name = $_; UserName = $_; IsAdAccount = $false } })) -User @(
+      @{ Name = 'Giulia Romano'; UserName = 'CONTOSO\giulia.romano'; DisplayName = 'Giulia Romano'; GivenName = 'Giulia'; SurName = 'Romano' }
+    )
+
+    function Invoke-PdcCompile {
+      param([string] $Name, [bool] $EdgePolicies, [bool] $CertificateAuthority)
+      $transform = {
+        param([string] $Text, [bool] $EdgePolicies, [bool] $CertificateAuthority)
+        if (-not $EdgePolicies) {
+          $Text = Edit-Text $Text '(?m)^([ \t]*ApplyEdgePolicies[ \t]*=[ \t]*)\$True' '{G1}$False'
+        }
+        if (-not $CertificateAuthority) {
+          $Text = Edit-Text $Text '(?m)^([ \t]*IsADCServer[ \t]*=[ \t]*)\$True' '{G1}$False'
+        }
+        return $Text
+      }
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
+        -Transform $transform -TransformArgument @{ EdgePolicies = $EdgePolicies; CertificateAuthority = $CertificateAuthority }
+      return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
+    }
+
+    # MOF text of a resource with the escaped backslashes decoded.
+    function Get-DecodedBlock {
+      param($Resource, [string] $Id)
+      return (($Resource | Where-Object { $_.Id -eq $Id }).Text -replace '\\\\', '\')
+    }
+  }
+
+  AfterAll {
+    Remove-CompileTestEnvironment -Environment $script:Env
+  }
+
+  Context 'shipped defaults (Edge policies and certificate authority enabled)' {
+    BeforeAll {
+      $script:MofFolder = Invoke-PdcCompile -Name 'default' -EdgePolicies $true -CertificateAuthority $true
+      $script:MofFile = Join-Path $script:MofFolder 'PDC1.mof'
+      $script:Resources = @(Get-MofResource -Path $script:MofFile)
+      $script:Ids = @($script:Resources | ForEach-Object { $_.Id })
+      $script:DependsOn = @{}
+      foreach ($resource in $script:Resources) { $script:DependsOn[$resource.Id] = $resource.DependsOn }
+    }
+
+    It 'generates a MOF and a checksum for the PDC1 node' {
+      Test-Path -LiteralPath $script:MofFile | Should -BeTrue
+      Test-Path -LiteralPath ($script:MofFile + '.checksum') | Should -BeTrue
+    }
+
+    It 'contains <_>' -ForEach @(
+      '[File]APPLICATION_SpsAddSoftwarePackages'
+      '[Service]SYSTEM_SvcSpoolerManualStopped'
+      '[Service]SYSTEM_SvcAudioSrvManualStopped'
+      '[Service]SYSTEM_SvcTWerSvcDisableStopped'
+      '[Script]SYSTEM_EnableFileAndPrinterSharing'
+      '[Script]SYSTEM_EnableRemoteEventLogManagement'
+      '[WindowsFeature]SYSTEM_ADS_Feature_RSAT-AD-Tools'
+      '[Script]SYSTEM_DnsServerAddress_SetDNS'
+      '[WindowsFeature]SYSTEM_ADS_Feature_AD-Domain-Services'
+      '[WindowsFeature]SYSTEM_ADS_Feature_DNS'
+      '[WindowsFeature]SYSTEM_ADS_Feature_RSAT-DNS-Server'
+      '[ADDomain]SYSTEM_ADS_CreateADForest'
+      '[PendingReboot]RebootOnSignalFromCreateADForest'
+      '[WaitForADDomain]WaitForDCReady'
+      '[Script]ConfigureEdgePolicies'
+      '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU'
+      '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU'
+      '[Script]SYSTEM_ADS_DnsRecord_sharepoint'
+      '[Script]SYSTEM_ADS_DnsRecord_sharepoint-admin'
+      '[Script]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
+      '[Script]SYSTEM_ADS_DnsRecord_oosweb'
+      '[ADUser]SYSTEM_ADS_CreateServiceAccount_SQLSERVER'
+      '[ADUser]SYSTEM_ADS_CreateServiceAccount_ADSYNC'
+      '[ADObjectPermissionEntry]SYSTEM_ADS_GrantADSyncReplicateDirectoryChanges'
+      '[ADUser]SYSTEM_ADS_CreateUserAccount_Giulia Romano'
+      '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority'
+      '[ADCSCertificationAuthority]SYSTEM_ADS_CreateADCertificateAuthority'
+      '[WaitForCertificateServices]WaitAfterADCSProvisioning'
+      '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-ManagementTools'
+    ) {
+      $script:Ids | Should -Contain $_
+    }
+
+    It 'requests, exports (.cer and .pfx) every configured certificate: <_>' -ForEach @(
+      'DscPullCert', 'SharePointCert', 'SharePointAdminCert', 'SharePointWorkflowCert', 'OfficeOnlineCert', 'SQLServerCert'
+    ) {
+      $script:Ids | Should -Contain "[Certreq]SYSTEM_ADS_CreateCertificate$_"
+      $script:Ids | Should -Contain "[CertificateExport]SYSTEM_ADS_ExportCER_$_"
+      $script:Ids | Should -Contain "[CertificateExport]SYSTEM_ADS_ExportPFX_$_"
+    }
+
+    It 'does not provision the credential containers as AD users' {
+      foreach ($name in 'ADSETUP', 'ADSAFEMODE', 'DscPullCert', 'SQLServerCert') {
+        $script:Ids | Should -Not -Contain "[ADUser]SYSTEM_ADS_CreateServiceAccount_$name"
+      }
+    }
+
+    It 'builds the forest, then waits for the domain controller before everything that needs the domain' {
+      $script:DependsOn['[ADDomain]SYSTEM_ADS_CreateADForest'] | Should -Contain '[WindowsFeature]SYSTEM_ADS_Feature_DNS'
+      $script:DependsOn['[PendingReboot]RebootOnSignalFromCreateADForest'] | Should -Contain '[ADDomain]SYSTEM_ADS_CreateADForest'
+      $script:DependsOn['[WaitForADDomain]WaitForDCReady'] | Should -Contain '[PendingReboot]RebootOnSignalFromCreateADForest'
+      foreach ($id in '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU', '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU',
+        '[Script]SYSTEM_ADS_DnsRecord_oosweb', '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority') {
+        $script:DependsOn[$id] | Should -Contain '[WaitForADDomain]WaitForDCReady' -Because "$id needs the domain"
+      }
+    }
+
+    It 'creates the accounts in their organizational unit and grants the AD sync right after the account' {
+      $script:DependsOn['[ADUser]SYSTEM_ADS_CreateServiceAccount_SQLSERVER'] | Should -Contain '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU'
+      $script:DependsOn['[ADUser]SYSTEM_ADS_CreateUserAccount_Giulia Romano'] | Should -Contain '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU'
+      $script:DependsOn['[ADObjectPermissionEntry]SYSTEM_ADS_GrantADSyncReplicateDirectoryChanges'] | Should -Contain '[ADUser]SYSTEM_ADS_CreateServiceAccount_ADSYNC'
+    }
+
+    It 'chains the certificate authority, its readiness check and the certificate requests' {
+      $script:DependsOn['[ADCSCertificationAuthority]SYSTEM_ADS_CreateADCertificateAuthority'] | Should -Contain '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority'
+      $script:DependsOn['[WaitForCertificateServices]WaitAfterADCSProvisioning'] | Should -Contain '[ADCSCertificationAuthority]SYSTEM_ADS_CreateADCertificateAuthority'
+      $script:DependsOn['[Certreq]SYSTEM_ADS_CreateCertificateDscPullCert'] | Should -Contain '[WaitForCertificateServices]WaitAfterADCSProvisioning'
+      $script:DependsOn['[CertificateExport]SYSTEM_ADS_ExportCER_DscPullCert'] | Should -Contain '[Certreq]SYSTEM_ADS_CreateCertificateDscPullCert'
+      $script:DependsOn['[CertificateExport]SYSTEM_ADS_ExportPFX_DscPullCert'] | Should -Contain '[Certreq]SYSTEM_ADS_CreateCertificateDscPullCert'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+
+    It 'derives the exported certificate paths from the share root' {
+      $cer = Get-DecodedBlock -Resource $script:Resources -Id '[CertificateExport]SYSTEM_ADS_ExportCER_DscPullCert'
+      $pfx = Get-DecodedBlock -Resource $script:Resources -Id '[CertificateExport]SYSTEM_ADS_ExportPFX_DscPullCert'
+      $cer.Contains('Path = "' + $script:Env.Share + '\DscPull.cer"') | Should -BeTrue
+      $pfx.Contains('Path = "' + $script:Env.Share + '\DscPull.pfx"') | Should -BeTrue
+    }
+
+    It 'publishes the DNS records of the configuration' {
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
+      $block | Should -Match 'sharepoint-workflow\.contoso\.com'
+      $block | Should -Match '10\.1\.1\.41'
+    }
+
+    It 'creates the Edge policy GPO from the configured policies' {
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]ConfigureEdgePolicies'
+      $block | Should -Match 'Edge_browser'
+      $block | Should -Match 'AuthServerAllowlist'
+    }
+
+    It 'encrypts every credential and leaks no clear-text password' {
+      $text = Get-Content -LiteralPath $script:MofFile -Raw
+      $passwords = @(Get-MofPassword -Text $text)
+      $passwords.Count | Should -BeGreaterThan 0
+      @($passwords | Where-Object { -not $_.StartsWith('-----BEGIN CMS-----') }).Count | Should -Be 0
+      $text | Should -Match 'ContentType\s*=\s*"PasswordEncrypted"'
+      foreach ($dummy in $script:Env.DummyPasswords) {
+        $text.Contains($dummy) | Should -BeFalse -Because 'a dummy secret must never appear in clear text in the MOF'
+      }
+    }
+  }
+
+  Context 'ApplyEdgePolicies disabled' {
+    BeforeAll {
+      $mofFolder = Invoke-PdcCompile -Name 'noedge' -EdgePolicies $false -CertificateAuthority $true
+      $script:Resources = @(Get-MofResource -Path (Join-Path $mofFolder 'PDC1.mof'))
+      $script:Ids = @($script:Resources | ForEach-Object { $_.Id })
+    }
+
+    It 'does not create the Edge policy GPO' {
+      $script:Ids | Should -Not -Contain '[Script]ConfigureEdgePolicies'
+    }
+
+    It 'still provisions the organizational units and the accounts' {
+      $script:Ids | Should -Contain '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU'
+      $script:Ids | Should -Contain '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU'
+      $script:Ids | Should -Contain '[ADUser]SYSTEM_ADS_CreateServiceAccount_SQLSERVER'
+      $script:Ids | Should -Contain '[ADUser]SYSTEM_ADS_CreateUserAccount_Giulia Romano'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'certificate authority disabled' {
+    BeforeAll {
+      $mofFolder = Invoke-PdcCompile -Name 'noca' -EdgePolicies $true -CertificateAuthority $false
+      $script:Resources = @(Get-MofResource -Path (Join-Path $mofFolder 'PDC1.mof'))
+      $script:Ids = @($script:Resources | ForEach-Object { $_.Id })
+    }
+
+    It 'does not contain any certificate authority or certificate resource' {
+      @($script:Ids | Where-Object { $_ -match 'ADCS|Certreq|CertificateExport|WaitForCertificateServices' }).Count | Should -Be 0
+    }
+
+    It 'still builds the domain' {
+      $script:Ids | Should -Contain '[ADDomain]SYSTEM_ADS_CreateADForest'
+      $script:Ids | Should -Contain '[WaitForADDomain]WaitForDCReady'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+}

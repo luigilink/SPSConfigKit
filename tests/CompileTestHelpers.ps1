@@ -47,10 +47,13 @@ function Edit-Text {
 
 # Creates a temporary folder holding a throw-away DSC encryption certificate (.cer), the public
 # .cer of each name in -ShareCertificate (in a "share" sub-folder) and a Secrets.psd1 with random
-# passwords for -Account (hashtables with Name and UserName). Nothing real is read or written.
+# passwords for -Account (hashtables with Name and UserName; IsAdAccount = $false marks a credential
+# container) and -User (hashtables with Name, UserName, DisplayName, GivenName, SurName).
+# Nothing real is read or written.
 function New-CompileTestEnvironment {
   param(
     [Parameter(Mandatory = $true)] [hashtable[]] $Account,
+    [hashtable[]] $User = @(),
     [string[]] $ShareCertificate = @()
   )
   $work = Join-Path ([System.IO.Path]::GetTempPath()) ('CfgCompile-' + [guid]::NewGuid().ToString('N'))
@@ -79,9 +82,20 @@ function New-CompileTestEnvironment {
     foreach ($item in $Account) {
       $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
       $passwords += $password
-      $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; Password = '$password' }`r`n"
+      $adFlag = if ($item.ContainsKey('IsAdAccount') -and -not $item.IsAdAccount) { '; IsAdAccount = $false' } else { '' }
+      $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; Password = '$password'$adFlag }`r`n"
     }
-    $secretsText += "  )`r`n}`r`n"
+    $secretsText += "  )`r`n"
+    if ($User.Count -gt 0) {
+      $secretsText += "  users = @(`r`n"
+      foreach ($item in $User) {
+        $password = 'Dummy-' + [guid]::NewGuid().ToString('N')
+        $passwords += $password
+        $secretsText += "    @{ Name = '$($item.Name)'; UserName = '$($item.UserName)'; DisplayName = '$($item.DisplayName)'; GivenName = '$($item.GivenName)'; SurName = '$($item.SurName)'; Password = '$password' }`r`n"
+      }
+      $secretsText += "  )`r`n"
+    }
+    $secretsText += "}`r`n"
     $secretsPath = Join-Path $work 'Secrets.psd1'
     [System.IO.File]::WriteAllText($secretsPath, $secretsText, (New-Object System.Text.UTF8Encoding $true))
 

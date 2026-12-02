@@ -157,10 +157,22 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $pfx.Contains('Path = "' + $script:Env.Share + '\DscPull.pfx"') | Should -BeTrue
     }
 
-    It 'publishes the DNS records of the configuration' {
+    It 'publishes the DNS records of the configuration with the configured address' {
       $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
-      $block | Should -Match 'sharepoint-workflow\.contoso\.com'
-      $block | Should -Match '10\.1\.1\.41'
+      $block.Contains("Add-DnsServerResourceRecordA -ZoneName 'contoso.com' -Name 'sharepoint-workflow' -IPv4Address '10.1.1.41'") | Should -BeTrue
+    }
+
+    It 'exports every PFX with the encrypted password of its own certificate secret: <_>' -ForEach @(
+      'DscPullCert', 'SharePointCert', 'SharePointAdminCert', 'SharePointWorkflowCert', 'OfficeOnlineCert', 'SQLServerCert'
+    ) {
+      $text = Get-Content -LiteralPath $script:MofFile -Raw
+      $block = ($script:Resources | Where-Object { $_.Id -eq "[CertificateExport]SYSTEM_ADS_ExportPFX_$_" }).Text
+      $reference = [regex]::Match($block, 'Password\s*=\s*\$(?<alias>MSFT_Credential\w+)')
+      $reference.Success | Should -BeTrue -Because 'the PFX export must reference a credential for its password'
+      $alias = [regex]::Escape($reference.Groups['alias'].Value)
+      $instance = [regex]::Match($text, '(?s)instance of MSFT_Credential as \$' + $alias + '\s*\{(?<body>.*?)\};').Groups['body'].Value
+      $instance | Should -Match ('UserName\s*=\s*"' + $_ + '"')
+      $instance | Should -Match 'Password\s*=\s*"-----BEGIN CMS-----'
     }
 
     It 'creates the Edge policy GPO from the configured policies' {

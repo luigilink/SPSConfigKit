@@ -126,7 +126,7 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
     It 'reads the PFX from the local SoftwarePackages folder, not from the UNC share' {
       $block = ($script:Resources | Where-Object { $_.Id -eq '[PfxImport]APPLICATION_SharePointCert_DscPull' }).Text
       $block | Should -Match ([regex]::Escape($env:SystemDrive) + '\\+' + $script:ShareLeaf + '\\+DscPull\.pfx')
-      $block | Should -Not -Match '\\PULL\\'
+      $block | Should -Match ('Path\s*=\s*"' + [regex]::Escape($env:SystemDrive))
     }
 
     It 'publishes the SoftwarePackages share readable by Authenticated Users' {

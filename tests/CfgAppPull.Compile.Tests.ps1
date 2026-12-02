@@ -25,22 +25,30 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
       @{ Name = 'DscPullCert'; UserName = 'DscPullCert' }
     )
 
+    # The pull server reads its certificates locally, from <Data drive>\<last segment of SourcePath>.
+    $script:ShareLeaf = 'CfgCompilePull' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $script:LocalShare = "$env:SystemDrive\$($script:ShareLeaf)"
+    New-Item -ItemType Directory -Path $script:LocalShare -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $script:Env.Share 'DscPull.cer') -Destination $script:LocalShare
+
     function Invoke-PullCompile {
       param([string] $Name, [bool] $CustomReadAccess)
       $transform = {
-        param([string] $Text, [bool] $CustomReadAccess)
+        param([string] $Text, [bool] $CustomReadAccess, [string] $Leaf)
+        $Text = Edit-Text $Text "(?m)^([ \t]*SourcePath[ \t]*=[ \t]*)'[^']*'" "{G1}'\\PULL\$Leaf'"
         if ($CustomReadAccess) {
           $Text = Edit-Text $Text "(?m)^([ \t]*ReadAccess[ \t]*=[ \t]*)@\('Authenticated Users'\)" "{G1}@('CONTOSO\svcspssetup', 'CONTOSO\Domain Computers')"
         }
         return $Text
       }
       $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
-        -Transform $transform -TransformArgument @{ CustomReadAccess = $CustomReadAccess }
+        -Transform $transform -TransformArgument @{ CustomReadAccess = $CustomReadAccess; Leaf = $script:ShareLeaf }
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
     }
   }
 
   AfterAll {
+    if ($script:LocalShare) { Remove-Item -LiteralPath $script:LocalShare -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-CompileTestEnvironment -Environment $script:Env
   }
 
@@ -115,10 +123,15 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
       }
     }
 
+    It 'reads the PFX from the local SoftwarePackages folder, not from the UNC share' {
+      $block = ($script:Resources | Where-Object { $_.Id -eq '[PfxImport]APPLICATION_SharePointCert_DscPull' }).Text
+      $block | Should -Match ([regex]::Escape($env:SystemDrive) + '\\+' + $script:ShareLeaf + '\\+DscPull\.pfx')
+      $block | Should -Not -Match '\\PULL\\'
+    }
+
     It 'publishes the SoftwarePackages share readable by Authenticated Users' {
-      $shareName = Split-Path -Leaf $script:Env.Share
       $block = ($script:Resources | Where-Object { $_.Id -eq '[Script]PULLSERVER_SoftwarePackagesShare' }).Text
-      $block | Should -Match "New-SmbShare -Name '$shareName'"
+      $block | Should -Match "New-SmbShare -Name '$script:ShareLeaf' -Path '[^']*$script:ShareLeaf'"
       $block | Should -Match "-ReadAccess 'Authenticated Users'"
     }
 

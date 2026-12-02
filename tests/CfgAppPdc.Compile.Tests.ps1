@@ -168,7 +168,7 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $text = Get-Content -LiteralPath $script:MofFile -Raw
       $block = ($script:Resources | Where-Object { $_.Id -eq "[CertificateExport]SYSTEM_ADS_ExportPFX_$_" }).Text
       $reference = [regex]::Match($block, 'Password\s*=\s*\$(?<alias>MSFT_Credential\w+)')
-      $reference.Success | Should -BeTrue -Because 'the PFX export must reference a credential for its password'
+      $reference.Success | Should -BeTrue -Because ('the PFX export must reference a credential for its password. BLOCK: ' + $block)
       $alias = [regex]::Escape($reference.Groups['alias'].Value)
       $instance = [regex]::Match($text, '(?s)instance of MSFT_Credential as \$' + $alias + '\s*\{(?<body>.*?)\};').Groups['body'].Value
       $instance | Should -Match ('UserName\s*=\s*"' + $_ + '"')

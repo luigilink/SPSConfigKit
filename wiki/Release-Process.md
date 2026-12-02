@@ -55,7 +55,7 @@ Validate the sample ConfigurationData and the credential encryption guard-rail:
 .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
-The `Pester Tests` workflow also runs the tests and the `CfgAppSql` compilation
+The `Pester Tests` workflow also runs the tests and the `CfgAppSql` / `CfgAppSwm` compilation
 on every pull request (see [Continuous integration and tests](#continuous-integration-and-tests)).
 > [!IMPORTANT]
 > These checks validate structure and encryption, not a live deployment. Before
@@ -111,7 +111,8 @@ package. The same convention is used by the other luigilink projects.
 | `tests/Invoke-ConfigDataTest.ps1` + `tests/ConfigData.Tests.ps1` | Structural validation of a `Cfg*.psd1` against `Secrets.psd1` (driver + parameterised suite). |
 | `tests/Invoke-MofEncryptionTest.ps1` + `tests/MofEncryption.Tests.ps1` | Fails when a compiled MOF carries a clear-text credential (driver + parameterised suite). |
 | `tests/CfgAppSps.Tests.ps1`, `tests/EdgeAuthAllowlist.Tests.ps1`, `tests/SearchTopology.Tests.ps1` | Static / behavioural regression guards on `scripts/sps/CfgAppSps.ps1`. They take no parameter. |
-| `tests/CfgAppSql.Compile.Tests.ps1` | Compiles `scripts/sql/CfgAppSql.ps1` and checks the generated MOF (see below). |
+| `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1` and `scripts/swm/CfgAppSwm.ps1`, then check the generated MOF (see below). |
+| `tests/CompileTestHelpers.ps1` | Helpers shared by the `*.Compile.Tests.ps1` suites (throw-away certificates, dummy secrets, patched `.psd1`, in-process compilation, MOF parser). Not a test. |
 
 Run the parameterless suites locally (Pester 5.3 or later):
 
@@ -138,11 +139,15 @@ artifact:
    only run can miss 5.1 incompatibilities (the .NET Framework base class
    library has fewer overloads).
 3. **`compile`** (Windows PowerShell 5.1) &mdash; installs the DSC modules
-   imported by `CfgAppSql.ps1` and runs `tests/CfgAppSql.Compile.Tests.ps1`.
+   imported by the scripts under test and runs every
+   `tests/*.Compile.Tests.ps1`.
 
-The pinned module versions of the `compile` job are **read from the
-`Import-DscResource` lines of `CfgAppSql.ps1`**, so they are declared in a
-single place. They must stay equal to `scripts/init/Initialize-DscNode.psd1`.
+The scripts under test are the `scripts/...ps1` paths named in the
+`*.Compile.Tests.ps1` files, and the pinned module versions are **read from the
+`Import-DscResource` lines of those scripts**, so they are declared in a single
+place (the job fails if two scripts ask for different versions of a module). They
+must stay equal to `scripts/init/Initialize-DscNode.psd1`. To cover a new
+script, add its `*.Compile.Tests.ps1`: the workflow needs no change.
 
 PSScriptAnalyzer is not part of the workflow yet.
 
@@ -150,27 +155,31 @@ PSScriptAnalyzer is not part of the workflow yet.
 > The ConfigData test on `CfgAppSps.psd1` is **not** run by the workflow: the
 > shipped file carries the placeholder product key `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`,
 > which the suite rejects on purpose. It validates a real configuration, run it
-> yourself before compiling (see [Configuration](Configuration)). The SharePoint
-> configuration will get its own compilation test later, like SQL.
+> yourself before compiling (see [Configuration](Configuration)). The SharePoint,
+> domain controller and pull server configurations will get their own
+> compilation tests later, like SQL and SWM.
 
-### The CfgAppSql compilation test
+### The compilation tests
 
-`tests/CfgAppSql.Compile.Tests.ps1` proves that the SQL configuration
-**compiles** and that the MOF contains what it should. It needs no real secret
-and never reads `scripts/Secrets.psd1`. For the duration of the run it:
+`tests/CfgAppSql.Compile.Tests.ps1` and `tests/CfgAppSwm.Compile.Tests.ps1`
+prove that the SQL and SharePoint Workflow Manager configurations
+**compile** and that the MOF contains what it should. They need no real secret
+and never read `scripts/Secrets.psd1`. For the duration of the run each one
+(through `tests/CompileTestHelpers.ps1`):
 
 - creates a throw-away DSC document-encryption certificate (same type as
-  `Initialize-DscEncryption.ps1`) and a throw-away SQL TLS certificate, exports
-  their `.cer` to a temporary folder acting as the install share, and removes
-  them from the certificate store afterwards;
+  `Initialize-DscEncryption.ps1`) and throw-away TLS certificates (SQL, SWM),
+  exports their `.cer` to a temporary folder acting as the install share, and
+  removes them from the certificate store afterwards;
 - generates a dummy `Secrets.psd1` with random passwords;
-- patches a **temporary copy** of `scripts/sql/CfgAppSql.psd1`: share path,
+- patches a **temporary copy** of the shipped `.psd1`: share path,
   drive letters (the runner has no `F:` / `G:`), the encryption certificate and
-  thumbprint, `PSDscAllowPlainTextPassword = $false`, and, depending on the
-  case, `InstallMaintenanceSolution` and the commented `Schedules` example
-  (uncommented, so the example shipped in the `.psd1` is itself kept compilable).
+  thumbprint, `PSDscAllowPlainTextPassword = $false`, plus the edits of the
+  variant under test (see below).
 
-It then compiles four variants and checks the MOF:
+#### CfgAppSql
+
+Four variants are compiled and the MOF is checked:
 
 | Variant | Checked |
 |---------|---------|
@@ -179,8 +188,23 @@ It then compiles four variants and checks the MOF:
 | Maintenance Solution + example schedules | `MIDDLEWARE_SqlMaintenanceSchedules` and its three SQL files present and chained after the Maintenance Solution; the embedded script creates the schedules; no clear-text password. |
 | Schedules declared, Maintenance Solution disabled | No Maintenance Solution or schedule resource at all. |
 
-The suite is tagged `Compile` and **skips itself** (it never fails) unless it
-runs in Windows PowerShell 5.1, elevated, with the pinned DSC modules installed.
+The SQL variants patch `InstallMaintenanceSolution` and uncomment the `Schedules`
+example of the `.psd1` (so the example shipped in the file is itself kept
+compilable).
+
+#### CfgAppSwm
+
+Two variants are compiled:
+
+| Variant | Checked |
+|---------|---------|
+| Shipped defaults (`SslCertificateName` set) | Expected resources (IIS prerequisites, sources copy, Service Fabric, SWM client and server, SQL alias, Service Bus and Workflow Manager farms and hosts, SSL certificate import / binding / key access, firewall), the `DependsOn` chain in installation order, no dangling `DependsOn`, the SSL certificate thumbprint bound (not the all-zero error placeholder), every credential encrypted, the farm secrets (`SWM`, `SWMCertKey`) encrypted for the Script resources, no dummy password in clear text. |
+| `SslCertificateName` removed | No `PfxImport`, `SetSslCertificate` or `GrantSslKeyAccess` resource, and `[Log]MIDDLEWARE_SWM_Completed` (the marker the SharePoint master waits for, see [Configuration](Configuration)) depends only on the workflow host registration. |
+
+#### Running and skipping
+
+The suites are tagged `Compile` and **skip themselves** (they never fail) unless
+they run in Windows PowerShell 5.1, elevated, with the pinned DSC modules installed.
 That is why it is silent on a PowerShell 7 or macOS/Linux workstation. The
 `compile` job turns an all-skipped run into a failure, so a missing prerequisite
 on the runner cannot produce a misleading green check.
@@ -189,11 +213,11 @@ To run it on a Windows lab machine (elevated Windows PowerShell 5.1, DSC modules
 installed with `Initialize-DscNode.ps1`). The test patches a temporary copy of
 the `.psd1`, so it also works after `Initialize-DscEncryption.ps1` has set the
 encryption certificate in the shipped file, but it expects the shipped layout
-of `CfgAppSql.psd1` (it fails with `Pattern not found` when a patched line is gone):
+of the `.psd1` (it fails with `Pattern not found` when a patched line is gone):
 
 ```powershell
 Import-Module Pester -MinimumVersion 5.3.0
-Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1 -Output Detailed
+Invoke-Pester -Path .\tests\CfgAppSql.Compile.Tests.ps1, .\tests\CfgAppSwm.Compile.Tests.ps1 -Output Detailed
 ```
 
 ## Undoing a release

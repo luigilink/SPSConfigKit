@@ -31,6 +31,12 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
     New-Item -ItemType Directory -Path $script:LocalShare -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $script:Env.Share 'DscPull.cer') -Destination $script:LocalShare
 
+    # MOF text of a resource with the escaped backslashes decoded.
+    function Get-DecodedBlock {
+      param($Resource, [string] $Id)
+      return (($Resource | Where-Object { $_.Id -eq $Id }).Text -replace '\\\\', '\')
+    }
+
     function Invoke-PullCompile {
       param([string] $Name, [bool] $CustomReadAccess)
       $transform = {
@@ -124,15 +130,14 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
     }
 
     It 'reads the PFX from the local SoftwarePackages folder, not from the UNC share' {
-      $block = ($script:Resources | Where-Object { $_.Id -eq '[PfxImport]APPLICATION_SharePointCert_DscPull' }).Text
-      $block | Should -Match ([regex]::Escape($env:SystemDrive) + '\\+' + $script:ShareLeaf + '\\+DscPull\.pfx')
-      $block | Should -Match ('Path\s*=\s*"' + [regex]::Escape($env:SystemDrive))
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[PfxImport]APPLICATION_SharePointCert_DscPull'
+      $block.Contains('Path = "' + $script:LocalShare + '\DscPull.pfx"') | Should -BeTrue
     }
 
-    It 'publishes the SoftwarePackages share readable by Authenticated Users' {
-      $block = ($script:Resources | Where-Object { $_.Id -eq '[Script]PULLSERVER_SoftwarePackagesShare' }).Text
-      $block | Should -Match "New-SmbShare -Name '$script:ShareLeaf' -Path '[^']*$script:ShareLeaf'"
-      $block | Should -Match "-ReadAccess 'Authenticated Users'"
+    It 'publishes the local SoftwarePackages folder, readable by Authenticated Users only' {
+      (Get-DecodedBlock -Resource $script:Resources -Id '[File]PULLSERVER_SoftwarePackagesFolder').Contains('DestinationPath = "' + $script:LocalShare + '"') | Should -BeTrue
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]PULLSERVER_SoftwarePackagesShare'
+      $block.Contains("New-SmbShare -Name '$($script:ShareLeaf)' -Path '$($script:LocalShare)' -FullAccess 'BUILTIN\Administrators' -ReadAccess 'Authenticated Users' | Out-Null") | Should -BeTrue
     }
 
     It 'encrypts every credential and leaks no clear-text password' {
@@ -154,8 +159,8 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
     }
 
     It 'grants read access to the listed accounts only' {
-      $block = ($script:Resources | Where-Object { $_.Id -eq '[Script]PULLSERVER_SoftwarePackagesShare' }).Text
-      $block | Should -Match "-ReadAccess 'CONTOSO\\+svcspssetup','CONTOSO\\+Domain Computers'"
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]PULLSERVER_SoftwarePackagesShare'
+      $block.Contains("-ReadAccess 'CONTOSO\svcspssetup','CONTOSO\Domain Computers' | Out-Null") | Should -BeTrue
       $block | Should -Not -Match 'Authenticated Users'
     }
 

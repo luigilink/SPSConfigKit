@@ -336,6 +336,7 @@ try {
         [System.Object[]] $EdgePolicies = $ConfigurationData.NonNodeData.EdgePolicies
         #Apply Edge policies - https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies
         Script ConfigureEdgePolicies {
+          DependsOn  = '[WaitForADDomain]WaitForDCReady'
           SetScript  = {
             $domain = Get-ADDomain -Current LocalComputer
             $registryKey = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge'

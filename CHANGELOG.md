@@ -83,6 +83,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Make the Edge policy GPO of `CfgAppPdc` wait for the domain controller (#131)
+  - `ConfigureEdgePolicies` (`Get-ADDomain`, `New-GPO`, `New-GPLink`) had no dependency, so DSC could run it
+    before the domain was ready after the forest promotion and fail on the first apply. It now depends on
+    `[WaitForADDomain]WaitForDCReady` like the other domain-dependent resources, and the compilation test of
+    `CfgAppPdc` asserts it. Compiled in CI only: to be applied on the lab before the release.
+
 - Fix the `SearchTopology` static test that failed on every run (#121)
   - The guard counted every `SPServerRole -in @('Search', 'ApplicationWithSearch')` line of `CfgAppSps.ps1`
     (8, including the search master and the other search nodes filters) instead of the six `SPSearchTopology`

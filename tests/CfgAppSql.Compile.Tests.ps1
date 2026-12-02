@@ -97,8 +97,9 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $shareLiteral = $script:Share.Replace("'", "''")
       $systemDriveLetter = $env:SystemDrive.Substring(0, 1)
 
-      # Encrypt credentials with the test certificate instead of allowing plain text.
-      $text = script:Edit-Text $text '(?m)^([ \t]*)PSDscAllowPlainTextPassword[ \t]*=[ \t]*\$True[ \t]*$' (
+      # Always encrypt with the test certificate, whatever Initialize-DscEncryption.ps1 already wrote.
+      $text = $text -replace '(?m)^[ \t]*(CertificateFile|Thumbprint)[ \t]*=.*\n', ''
+      $text = script:Edit-Text $text '(?m)^([ \t]*)PSDscAllowPlainTextPassword[ \t]*=[ \t]*\$(True|False)[ \t]*$' (
         "{G1}PSDscAllowPlainTextPassword = `$false`r`n{G1}CertificateFile = '$cerLiteral'`r`n{G1}Thumbprint = '$($script:DscThumbprint)'")
       $text = script:Edit-Text $text "(?m)^([ \t]*SourcePath[ \t]*=[ \t]*)'\\\\PULL\\Softwarepackages'" "{G1}'$shareLiteral'"
       # Join-Path throws on a missing drive (no F:/G: on the runner).

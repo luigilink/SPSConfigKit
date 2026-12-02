@@ -186,7 +186,10 @@ That is why it is silent on a PowerShell 7 or macOS/Linux workstation. The
 on the runner cannot produce a misleading green check.
 
 To run it on a Windows lab machine (elevated Windows PowerShell 5.1, DSC modules
-installed with `Initialize-DscNode.ps1`):
+installed with `Initialize-DscNode.ps1`). The test patches a temporary copy of
+the `.psd1`, so it also works after `Initialize-DscEncryption.ps1` has set the
+encryption certificate in the shipped file, but it expects the shipped layout
+of `CfgAppSql.psd1` (it fails with `Pattern not found` when a patched line is gone):
 
 ```powershell
 Import-Module Pester -MinimumVersion 5.3.0

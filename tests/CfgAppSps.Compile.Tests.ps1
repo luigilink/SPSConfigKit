@@ -183,6 +183,13 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $script:ConfigScript = Join-Path $repoRoot 'scripts/sps/CfgAppSps.ps1'
     $script:ConfigData = Join-Path $repoRoot 'scripts/sps/CfgAppSps.psd1'
+    # Resources that identify a role (the discovery lists are not visible at run time).
+    $script:MasterIds = '[SPFarm]APPLICATION_SpsCreateSPFarm', '[SPServiceAppPool]APPLICATION_SpsSvcAppMainServiceAppPool',
+    '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint', '[Log]APPLICATION_SPSMaster_Completed'
+    $script:SearchIds = '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp', '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo',
+    '[SPSearchContentSource]APPLICATION_SpsSvcSearchContentSourceSPSites', '[SPSearchContentSource]APPLICATION_SpsSvcSearchContentSourceProfile',
+    '[Log]APPLICATION_SPSearchServiceApp_Completed'
+    $script:JoinedIds = '[WaitForAll]PROCESS_SpsWaitForFarmCreated', '[SPFarm]APPLICATION_SpsJoinSPFarm', '[Log]APPLICATION_SPSNoMaster_Completed'
     $script:Env = New-CompileTestEnvironment -SecretsTemplate (Join-Path $repoRoot 'scripts/Secrets.sample.psd1') `
       -ShareCertificate 'DscPull', 'SharePoint', 'SharePointAdmin', 'OfficeOnline', 'SQLServer'
 
@@ -190,6 +197,40 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     function Get-DecodedBlock {
       param($Resource, [string] $Id)
       return (($Resource | Where-Object { $_.Id -eq $Id }).Text -replace '\\\\', '\')
+    }
+
+    # Compiles a variant of the shipped psd1 (the transform receives and returns its text).
+    function Invoke-SpsCompile {
+      param([string] $Name, [scriptblock] $Transform)
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name -Transform $Transform
+      return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
+    }
+
+    # Reads every node MOF of a folder: file, text, resources and resource ids by node name.
+    function Read-SpsMof {
+      param([string] $Folder)
+      $mof = @{}
+      foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter '*.mof' | Where-Object { $_.Name -notlike '*.meta.mof' })) {
+        $resources = @(Get-MofResource -Path $file.FullName)
+        $mof[$file.BaseName] = @{
+          File      = $file.FullName
+          Text      = (Get-Content -LiteralPath $file.FullName -Raw)
+          Resources = $resources
+          Ids       = @($resources | ForEach-Object { $_.Id })
+        }
+      }
+      return $mof
+    }
+
+    function Get-SpsResource {
+      param($Mof, [string] $NodeName, [string] $Id)
+      return ($Mof[$NodeName].Resources | Where-Object { $_.Id -eq $Id })
+    }
+
+    # The text of a node block of the psd1 ("@{ NodeName = '<name>' ... }" at the node indentation) is removed.
+    function Remove-PsdNode {
+      param([string] $Text, [string] $NodeName)
+      return (Edit-Text $Text ("(?ms)^([ \t]*)@\{[ \t]*\n[ \t]*NodeName[ \t]*=[ \t]*'" + $NodeName + "'.*?\n\1\}[ \t]*\n") '')
     }
   }
 
@@ -407,6 +448,191 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       foreach ($dummy in $script:Env.DummyPasswords) {
         $text.Contains($dummy) | Should -BeFalse -Because 'a dummy secret must never appear in clear text in the MOF'
       }
+    }
+  }
+
+  Context 'two-server farm (master with the ApplicationWithSearch role, no dedicated search node)' {
+    BeforeAll {
+      $folder = Invoke-SpsCompile -Name 'twoserver' -Transform {
+        param([string] $Text)
+        $Text = Remove-PsdNode -Text $Text -NodeName 'SCH1'
+        Edit-Text $Text "(?m)^([ \t]*)SPServerRole[ \t]*=[ \t]*'Application'[ \t]*$" (
+          "{G1}SPServerRole = 'ApplicationWithSearch'`n{G1}IsSrcAdmin = `$True`n{G1}IsSrcCrawl = `$True`n{G1}IsCntProc = `$True`n{G1}IsSrcAnalyt = `$True`n{G1}IsSrcQuery = `$True`n{G1}IsIndexPart = `$True")
+      }
+      $script:Two = Read-SpsMof -Folder $folder
+    }
+
+    It 'generates the MOF of the master, the web front end and Office Online Server only' {
+      (($script:Two.Keys | Sort-Object) -join ',') | Should -Be 'APP1,OOS1,WFE1'
+    }
+
+    It 'gives the combined node the master and the search resources' {
+      foreach ($id in $script:MasterIds + $script:SearchIds) { $script:Two['APP1'].Ids | Should -Contain $id }
+      $farm = (Get-SpsResource -Mof $script:Two -NodeName 'APP1' -Id '[SPFarm]APPLICATION_SpsCreateSPFarm').Text
+      Get-MofValue -Block $farm -Name 'ServerRole' | Should -Be 'ApplicationWithSearch'
+    }
+
+    It 'keeps the search resources off the web front end' {
+      foreach ($id in $script:SearchIds) { $script:Two['WFE1'].Ids | Should -Not -Contain $id }
+      foreach ($id in $script:JoinedIds) { $script:Two['WFE1'].Ids | Should -Contain $id }
+    }
+
+    It 'places every search component on the combined node, after the master completion (#52, #54)' {
+      $topology = Get-SpsResource -Mof $script:Two -NodeName 'APP1' -Id '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo'
+      foreach ($component in 'Admin', 'Crawler', 'ContentProcessing', 'AnalyticsProcessing', 'QueryProcessing', 'IndexPartition') {
+        $topology.Text | Should -Match ($component + '\s*=\s*\{\s*"APP1"\s*\}') -Because "$component must be placed on APP1"
+      }
+      $topology.Text | Should -Not -Match '"WFE1"|"OOS1"'
+      $app = Get-SpsResource -Mof $script:Two -NodeName 'APP1' -Id '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp'
+      $app.DependsOn | Should -Contain '[Log]APPLICATION_SPSMaster_Completed'
+      $app.DependsOn | Should -Not -Contain '[Log]APPLICATION_SPSNoMaster_Completed'
+    }
+
+    It 'does not wait for secondary search nodes, there are none' {
+      foreach ($nodeName in $script:Two.Keys) { $script:Two[$nodeName].Ids | Should -Not -Contain '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin' }
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'OOS1' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Two[$_].Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'Workflow Manager enabled (#112)' {
+    BeforeAll {
+      $folder = Invoke-SpsCompile -Name 'workflow' -Transform {
+        param([string] $Text)
+        Edit-Text $Text '(?m)^([ \t]*Enabled[ \t]*=[ \t]*)\$false' '{G1}$true'
+      }
+      $script:Wf = Read-SpsMof -Folder $folder
+    }
+
+    It 'installs the Workflow Manager client from the share on every SharePoint node: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
+      $file = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[File]APPLICATION_SpsWorkflowClientGetSources'
+      Get-MofValue -Block $file.Text -Name 'SourcePath' | Should -Be ($script:Env.Share + '\SWM\BIN\sharepointworkflowmanagerclient_x64.msi')
+      $msi = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
+      $msi.DependsOn | Should -Contain '[File]APPLICATION_SpsWorkflowClientGetSources'
+      Get-MofValue -Block $msi.Text -Name 'ProductId' | Should -Be '{CE257EBF-44F7-4CDD-8AB5-08DDE86FE024}'
+      (Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[Log]APPLICATION_SpsWorkflowClient_Completed').DependsOn | Should -Contain '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
+    }
+
+    It 'does not install the client on Office Online Server' {
+      $script:Wf['OOS1'].Ids | Should -Not -Contain '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
+    }
+
+    It 'makes the master wait for the SWM server and for the clients of the other nodes before registering the farm' {
+      $swm = (Get-SpsResource -Mof $script:Wf -NodeName 'APP1' -Id '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm').Text
+      Get-MofValue -Block $swm -Name 'ResourceName' | Should -Be '[Log]MIDDLEWARE_SWM_Completed'
+      @(Get-MofValue -Block $swm -Name 'NodeName') -join ',' | Should -Be 'SWM1'
+      $clients = (Get-SpsResource -Mof $script:Wf -NodeName 'APP1' -Id '[WaitForAll]PROCESS_SpsWaitForWorkflowClients').Text
+      Get-MofValue -Block $clients -Name 'ResourceName' | Should -Be '[Log]APPLICATION_SpsWorkflowClient_Completed'
+      (@(Get-MofValue -Block $clients -Name 'NodeName') | Sort-Object) -join ',' | Should -Be 'SCH1,WFE1'
+      $service = Get-SpsResource -Mof $script:Wf -NodeName 'APP1' -Id '[SPWorkflowService]APPLICATION_SpsWorkflowService'
+      foreach ($dependency in '[Log]APPLICATION_SPSMaster_Completed', '[Log]APPLICATION_SpsWorkflowClient_Completed',
+        '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm', '[WaitForAll]PROCESS_SpsWaitForWorkflowClients') {
+        $service.DependsOn | Should -Contain $dependency
+      }
+      Get-MofValue -Block $service.Text -Name 'WorkflowHostUri' | Should -Be 'https://sharepoint-workflow.contoso.com:12290'
+      Get-MofValue -Block $service.Text -Name 'SPSiteUrl' | Should -Be 'https://sharepoint.contoso.com'
+      Get-MofValue -Block $service.Text -Name 'AllowOAuthHttp' | Should -Be 'False'
+      (Get-SpsResource -Mof $script:Wf -NodeName 'APP1' -Id '[Log]APPLICATION_SpsWorkflow_Completed').DependsOn | Should -Contain '[SPWorkflowService]APPLICATION_SpsWorkflowService'
+    }
+
+    It 'registers the farm on the master only: <_>' -ForEach 'WFE1', 'SCH1', 'OOS1' {
+      foreach ($id in '[SPWorkflowService]APPLICATION_SpsWorkflowService', '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm', '[WaitForAll]PROCESS_SpsWaitForWorkflowClients') {
+        $script:Wf[$_].Ids | Should -Not -Contain $id
+      }
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Wf[$_].Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'SQL connection encryption Mandatory' {
+    BeforeAll {
+      $folder = Invoke-SpsCompile -Name 'sqlmandatory' -Transform {
+        param([string] $Text)
+        $Text = Edit-Text $Text "(?m)^([ \t]*DatabaseConnectionEncryption[ \t]*=[ \t]*)'Optional'" "{G1}'Mandatory'"
+        Edit-Text $Text '(?m)^([ \t]*)#[ \t]*(?=DatabaseServerCertificateHostName[ \t]*=)' '{G1}'
+      }
+      $script:Sql = Read-SpsMof -Folder $folder
+    }
+
+    It 'applies the level and the certificate host name to the farm resource of <NodeName>' -ForEach @(
+      @{ NodeName = 'APP1'; Id = '[SPFarm]APPLICATION_SpsCreateSPFarm' }
+      @{ NodeName = 'WFE1'; Id = '[SPFarm]APPLICATION_SpsJoinSPFarm' }
+      @{ NodeName = 'SCH1'; Id = '[SPFarm]APPLICATION_SpsJoinSPFarm' }
+    ) {
+      $block = (Get-SpsResource -Mof $script:Sql -NodeName $NodeName -Id $Id).Text
+      Get-MofValue -Block $block -Name 'DatabaseConnectionEncryption' | Should -Be 'Mandatory'
+      Get-MofValue -Block $block -Name 'DatabaseServerCertificateHostName' | Should -Be 'sql1.contoso.com'
+    }
+  }
+
+  Context 'optional blocks removed or enabled (Central Administration over HTTP, no My Site, no Office Online Server, Edge allowlist)' {
+    BeforeAll {
+      $folder = Invoke-SpsCompile -Name 'options' -Transform {
+        param([string] $Text)
+        $Text = Edit-Text $Text "(?m)^([ \t]*CentralAdministrationUrl[ \t]*=[ \t]*)'[^']*'" "{G1}''"
+        $Text = Edit-Text $Text "(?m)^([ \t]*CentralAdministrationPort[ \t]*=[ \t]*)'443'" "{G1}'8080'"
+        $Text = Edit-Text $Text '(?m)^([ \t]*)MySite(?=[ \t]+=[ \t]*@\{)' '{G1}MySiteDisabled'
+        $Text = Remove-PsdNode -Text $Text -NodeName 'OOS1'
+        # Uncomment the EdgeAuthAllowlist example block.
+        $inBlock = $false
+        $found = $false
+        $lines = foreach ($line in ($Text -split "`n")) {
+          if ($line -match '^\s*#\s*EdgeAuthAllowlist\s*=\s*@\{\s*$') { $inBlock = $true; $found = $true }
+          if ($inBlock) {
+            if ($line -match '^\s*#\s*\}\s*$') { $inBlock = $false }
+            $line -replace '^(\s*)#\s?', '$1'
+          }
+          else { $line }
+        }
+        if (-not $found) { throw 'The commented EdgeAuthAllowlist example was not found in CfgAppSps.psd1.' }
+        if ($inBlock) { throw 'The closing "# }" of the commented EdgeAuthAllowlist example was not found in CfgAppSps.psd1.' }
+        $lines -join "`n"
+      }
+      $script:Opt = Read-SpsMof -Folder $folder
+    }
+
+    It 'generates the MOF of the three SharePoint nodes only' {
+      (($script:Opt.Keys | Sort-Object) -join ',') | Should -Be 'APP1,SCH1,WFE1'
+    }
+
+    It 'does not push any Office Online Server setting to the farm' {
+      foreach ($nodeName in $script:Opt.Keys) {
+        @($script:Opt[$nodeName].Ids | Where-Object { $_ -match 'OOS|OfficeOnline|WOPI' }).Count | Should -Be 0
+      }
+    }
+
+    It 'serves Central Administration over HTTP on the configured port, without the certificate binding' {
+      $resources = $script:Opt['APP1'].Resources
+      $script:Opt['APP1'].Ids | Should -Not -Contain '[Script]APPLICATION_SpsBindCentralAdminCertificate'
+      $farm = ($resources | Where-Object { $_.Id -eq '[SPFarm]APPLICATION_SpsCreateSPFarm' }).Text
+      Get-MofValue -Block $farm -Name 'CentralAdministrationPort' | Should -Be '8080'
+      Get-MofValue -Block $farm -Name 'CentralAdministrationUrl' | Should -BeNullOrEmpty
+      $email = ($resources | Where-Object { $_.Id -eq '[SPOutgoingEmailSettings]APPLICATION_OutgoingEmailCA' }).Text
+      Get-MofValue -Block $email -Name 'WebAppUrl' | Should -Be 'http://APP1:8080'
+    }
+
+    It 'does not create the My Site quota template and personal-site content databases, but keeps the My Site host' {
+      $ids = $script:Opt['APP1'].Ids
+      $ids | Should -Not -Contain '[SPQuotaTemplate]APPLICATION_SpsMySiteQuotaTemplate'
+      @($ids | Where-Object { $_ -like '*APPLICATION_SpsMySiteContentDB_*' }).Count | Should -Be 0
+      $ids | Should -Contain '[SPSite]APPLICATION_SpsWebAppSite_MySiteHost'
+    }
+
+    It 'writes the Edge allowlist on every node and completes after it: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
+      $registry = Get-SpsResource -Mof $script:Opt -NodeName $_ -Id '[Registry]SYSTEM_SPSAuthServerAllowList'
+      @(Get-MofValue -Block $registry.Text -Name 'ValueData') -join ',' | Should -Be '*.contoso.com'
+      (Get-SpsResource -Mof $script:Opt -NodeName $_ -Id '[Log]SYSTEM_AllNodes_Completed').DependsOn | Should -Contain '[Registry]SYSTEM_SPSAuthServerAllowList'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Opt[$_].Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
     }
   }
 }

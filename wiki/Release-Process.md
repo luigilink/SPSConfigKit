@@ -240,10 +240,11 @@ with `IsAdAccount = $false`, two domain service accounts and one user):
 
 The shipped farm is compiled (APP1 master, WFE1 web front end with the
 distributed cache, SCH1 search, OOS1 Office Online Server) and each node's MOF
-is checked separately. This is the first of three steps: the configuration
-variants (2-server farm with `ApplicationWithSearch`, Workflow Manager, SQL
-encryption `Mandatory`, ...) and the compilation failures on an invalid
-configuration come next.
+is checked separately, then four variants of the configuration are compiled
+from temporary copies of the `.psd1`. The compilation failures on an invalid
+configuration are the last step and come next.
+
+#### Shipped farm
 
 | Check | Detail |
 |-------|--------|
@@ -256,6 +257,15 @@ configuration come next.
 | Search topology | The six components are placed on the search node only, and the index directory is derived from the data drive. |
 | Certificates | The SQL certificate trusted in `LocalMachine\Root` on every SharePoint node, the thumbprint of the web application and Office Online Server certificates, no all-zero error placeholder in any MOF, PFX paths derived from the share root. |
 | Secrets | Every credential of every MOF is encrypted and no dummy password appears in clear text. |
+
+#### Variants
+
+| Variant | Checked |
+|---------|---------|
+| Two-server farm: the search node removed, the master as `ApplicationWithSearch` with the six search flags (#52, #54) | MOFs for the master, the web front end and OOS only; the master holds the master and the search resources and its `SPFarm` has the `ApplicationWithSearch` role; the six topology components are on the master only; the search service application waits for the master completion (not for a joined search node) and nothing waits for secondary search nodes; no search resource on the web front end. |
+| Workflow Manager enabled (#112) | On every SharePoint node, the client is copied from `SWM\BIN` of the share and installed (product id) in order; on the master only, the waits for the SWM server marker (`[Log]MIDDLEWARE_SWM_Completed` of `SWM1`) and for the client marker of the two other nodes, then `SPWorkflowService` after the master completion, the client and both waits, with the host URI, the site URL and `AllowOAuthHttp`. |
+| SQL connection encryption `Mandatory` with the certificate host name | The level and `DatabaseServerCertificateHostName` on the `SPFarm` of the master and of both joining nodes. |
+| Optional blocks: Central Administration over HTTP on another port, no My Site, no Office Online Server, Edge allowlist enabled | Three node MOFs; no Office Online Server resource anywhere (trust, WOPI binding, suppression); no Central Administration certificate binding, the port, no URL and the HTTP e-mail URL; no quota template or personal-site content database while the My Site host stays; the Edge allowlist registry value on every node, before the completion marker. |
 
 The data and log drive letters of the shipped file are both replaced by the
 system drive in the temporary copy (the runner has no `F:` / `G:`), so the test

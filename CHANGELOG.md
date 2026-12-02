@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a compilation test for `CfgAppSps` in the CI, first step: the shipped farm (#134)
+  - New `tests/CfgAppSps.Compile.Tests.ps1`: it compiles `CfgAppSps.ps1` with the shipped `CfgAppSps.psd1`
+    (master, web front end, search and Office Online Server nodes), throw-away certificates and dummy secrets
+    built from `Secrets.sample.psd1` (every entry kept, a random password each, no real secret), then checks one
+    MOF per node: the resources of each role, the farm created on the master only and joined by the other nodes
+    after their `WaitForAll`, the search topology on the search node only, the Office Online Server farm, the
+    farm settings (role, Central Administration over HTTPS, encryption level), the distributed cache provisioning
+    (#75), the `DependsOn` chains, the certificate thumbprints and stores, credentials encrypted, no clear-text
+    password.
+    `tests/CompileTestHelpers.ps1` can now build the dummy secrets from a template. The two next steps (the
+    configuration variants, then the compilation failures on an invalid configuration) have their own pull request.
+
 - Add a compilation test for `CfgAppPdc` in the CI (#129)
   - New `tests/CfgAppPdc.Compile.Tests.ps1`, same approach and shared helpers as the other compilation tests
     (dummy secrets and throw-away certificates, no real secret): it compiles `CfgAppPdc.ps1` with the shipped

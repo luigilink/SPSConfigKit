@@ -25,10 +25,10 @@
   Detailed (one line per It block, with reason for any failure).
 
 .EXAMPLE
-  PS> .\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
+  PS> .\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
 
 .EXAMPLE
-  PS> .\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sql\CfgAppSql.psd1 -SkipFilesystem
+  PS> .\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sql\CfgAppSql.psd1 -SkipFilesystem
 #>
 
 #Requires -Version 5.1

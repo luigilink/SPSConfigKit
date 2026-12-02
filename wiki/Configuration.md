@@ -885,17 +885,17 @@ locale, unreachable `\\share\setup.exe`, missing `.pfx` &hellip;
 
 ```powershell
 # Full validation (workstation must have the install share mounted).
-.\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
+.\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
 
 # Structure-only (skip every Test-Path on the install share / certificates).
-.\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sql\CfgAppSql.psd1 -SkipFilesystem
+.\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sql\CfgAppSql.psd1 -SkipFilesystem
 ```
 
 The driver exits with code `1` on the first failure, so it can be wired
 into CI or used as a hard gate before `Start-DscConfiguration`:
 
 ```powershell
-.\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
+.\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
 if ($LASTEXITCODE -ne 0) { throw 'Config invalid — refusing to compile MOFs.' }
 ```
 

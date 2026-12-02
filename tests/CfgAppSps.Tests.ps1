@@ -30,7 +30,7 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 
 BeforeAll {
-  $script:ConfigScript = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'sps/CfgAppSps.ps1'
+  $script:ConfigScript = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'scripts/sps/CfgAppSps.ps1'
   if (-not (Test-Path -LiteralPath $script:ConfigScript)) {
     throw "CfgAppSps.ps1 not found at $script:ConfigScript"
   }

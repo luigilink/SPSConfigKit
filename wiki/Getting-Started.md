@@ -19,7 +19,7 @@
   document-encryption certificate (the share path is set in
   `Initialize-DscNode.psd1`)
 - **Pester 5.0.0 or later** &mdash; required by the
-  `scripts/test/Invoke-ConfigDataTest.ps1` pre-flight validator. Windows
+  `tests/Invoke-ConfigDataTest.ps1` pre-flight validator. Windows
   PowerShell 5.1 ships with Pester 3.x, so install the newer version
   side-by-side:
 
@@ -230,7 +230,7 @@ of servers (`'sp-app-01', 'sp-wfe-01'`).
 7. **Validate your ConfigurationData** before compiling any MOF:
 
    ```powershell
-   .\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
+   .\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
    ```
 
    The Pester v5 suite catches the common mistakes that would otherwise
@@ -250,7 +250,7 @@ of servers (`'sp-app-01', 'sp-wfe-01'`).
    security gate:
 
    ```powershell
-   .\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
+   .\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
    ```
 
    The Pester guard-rail fails (exit code `1`) if any credential was compiled in

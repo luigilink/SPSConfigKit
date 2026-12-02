@@ -49,10 +49,10 @@ Validate the sample ConfigurationData and the credential encryption guard-rail:
 
 ```powershell
 # Structural validation of a Cfg*.psd1 against Secrets.psd1
-.\scripts\test\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
+.\tests\Invoke-ConfigDataTest.ps1 -ConfigPath .\scripts\sps\CfgAppSps.psd1
 
 # After compiling MOFs: fail if any credential is in clear text
-.\scripts\test\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
+.\tests\Invoke-MofEncryptionTest.ps1 -MofPath .\scripts\sps\MOF
 ```
 
 > [!IMPORTANT]

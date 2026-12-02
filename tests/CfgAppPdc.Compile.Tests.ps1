@@ -116,7 +116,7 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     }
 
     It 'does not provision the credential containers as AD users' {
-      foreach ($name in 'ADSETUP', 'ADSAFEMODE', 'DscPullCert', 'SQLServerCert') {
+      foreach ($name in @('ADSETUP', 'ADSAFEMODE') + $script:CertificateNames) {
         $script:Ids | Should -Not -Contain "[ADUser]SYSTEM_ADS_CreateServiceAccount_$name"
       }
     }

@@ -53,8 +53,8 @@ function Edit-Text {
 function New-CompileTestEnvironment {
   param(
     [Parameter(Mandatory = $true)] [hashtable[]] $Account,
-    [hashtable[]] $User = @(),
-    [string[]] $ShareCertificate = @()
+    [string[]] $ShareCertificate = @(),
+    [hashtable[]] $User = @()
   )
   $work = Join-Path ([System.IO.Path]::GetTempPath()) ('CfgCompile-' + [guid]::NewGuid().ToString('N'))
   $share = Join-Path $work 'share'

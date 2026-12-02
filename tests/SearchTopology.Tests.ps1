@@ -70,7 +70,7 @@ Describe 'CfgAppSps Search topology accepts ApplicationWithSearch (issue #52)' {
     }
 
     It 'all six components use SPServerRole -in @(''Search'', ''ApplicationWithSearch'')' {
-      $widened = @($script:Lines | Where-Object { $_ -match "SPServerRole\s+-in\s+@\('Search',\s*'ApplicationWithSearch'\)" })
+      $widened = @($script:Lines | Where-Object { $_ -match "^\s*(Admin|Crawler|ContentProcessing|AnalyticsProcessing|QueryProcessing|IndexPartition)\s*=.*SPServerRole\s+-in\s+@\('Search',\s*'ApplicationWithSearch'\)" })
       $widened.Count | Should -Be 6 -Because 'each of the six SPSearchTopology components must accept both search roles'
     }
   }

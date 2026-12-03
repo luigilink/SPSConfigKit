@@ -84,6 +84,10 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $remoteEventLog = @($script:Resources | Where-Object { $_.Id -like '`[Firewall`]SYSTEM_RemoteEventLogManagement_*' })
       $fileAndPrinter.Count | Should -Be 16
       $remoteEventLog.Count | Should -Be 3
+      # A missing built-in rule must stop the run: Firewall would otherwise create an unrestricted allow rule.
+      foreach ($resource in $fileAndPrinter + $remoteEventLog) {
+        $resource.DependsOn | Should -Contain '[Script]SYSTEM_FirewallBuiltInRulesCheck' -Because $resource.Id
+      }
       foreach ($resource in $fileAndPrinter) {
         $resource.Text | Should -Match 'Profile\s*=\s*\{\s*"Domain"\s*\}' -Because $resource.Id
         $resource.Text | Should -Match 'Enabled\s*=\s*"True"' -Because $resource.Id
@@ -98,6 +102,7 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       '[Service]SYSTEM_SvcSpoolerManualStopped'
       '[Service]SYSTEM_SvcAudioSrvManualStopped'
       '[Service]SYSTEM_SvcTWerSvcDisableStopped'
+      '[Script]SYSTEM_FirewallBuiltInRulesCheck'
       '[Firewall]SYSTEM_FileAndPrinterSharing_FPS-SMB-In-TCP'
       '[Firewall]SYSTEM_RemoteEventLogManagement_RemoteEventLogSvc-In-TCP'
       '[File]APPLICATION_SqlGetSources'

@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Get-NetFirewallRule -DisplayGroup` on a Windows Server), declared once in `scripts/common/SystemFirewall.Resources.ps1`
     and dot-sourced by each configuration at the same place of its "For All servers" Node block. The resource ids
     change to `SYSTEM_FileAndPrinterSharing_<rule>` and `SYSTEM_RemoteEventLogManagement_<rule>`. Unlike the former
-    `Set-NetFirewallRule -DisplayGroup`, a rule missing from the OS would be created by `Firewall`.
+    `Set-NetFirewallRule -DisplayGroup`, `Firewall` would create a rule missing from the OS as an unrestricted allow rule, so a
+    single `Script` check, `SYSTEM_FirewallBuiltInRulesCheck`, makes the apply fail (and skips the firewall resources,
+    which depend on it) when one of the 19 built-in rules is not found on the node.
   - `SYSTEM_ADS_DnsRecord_*` (`CfgAppPdc`) use `DnsRecordA` from the new pinned module `DnsServerDsc` 3.0.3 instead of
     interpolated `Script` strings. Unlike the former remove-then-add script, a changed `IPAddress` adds the new A
     record and leaves the old one in place (remove it by hand).

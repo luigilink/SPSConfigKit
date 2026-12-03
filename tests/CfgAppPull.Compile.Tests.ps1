@@ -77,6 +77,7 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
       '[Service]SYSTEM_SvcSpoolerManualStopped'
       '[Service]SYSTEM_SvcAudioSrvManualStopped'
       '[Service]SYSTEM_SvcTWerSvcDisableStopped'
+      '[Script]SYSTEM_FirewallBuiltInRulesCheck'
       '[Firewall]SYSTEM_FileAndPrinterSharing_FPS-SMB-In-TCP'
       '[Firewall]SYSTEM_RemoteEventLogManagement_RemoteEventLogSvc-In-TCP'
       '[PfxImport]APPLICATION_SharePointCert_DscPull'

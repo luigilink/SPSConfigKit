@@ -157,6 +157,9 @@ try {
     New-Item -Path $mofOutputPath -ItemType Directory | Out-Null
   }
 
+  # Resource blocks shared by every configuration (scripts/common), dot-sourced inside the Node block.
+  $systemFirewallResources = Join-Path -Path (Join-Path -Path (Split-Path -Path $scriptBasePath -Parent) -ChildPath 'common') -ChildPath 'SystemFirewall.Resources.ps1'
+
   Configuration CfgAppPdc {
     #Initialize variables
     $dataDrive = $configurationData.NonNodeData.Drives.Data
@@ -184,6 +187,7 @@ try {
     Import-DscResource -ModuleName ActiveDirectoryCSDsc -ModuleVersion 5.0.0
     Import-DscResource -ModuleName CertificateDsc -ModuleVersion 6.0.0
     Import-DscResource -ModuleName ComputerManagementDsc -ModuleVersion 10.0.0
+    Import-DscResource -ModuleName DnsServerDsc -ModuleVersion 3.0.3
     Import-DscResource -ModuleName PSDscResources -ModuleVersion 2.12.0.0
 
     #For All servers
@@ -221,18 +225,9 @@ try {
         StartupType = 'Disabled'
         State       = 'Stopped'
       }
-      #Enable Windows Firewall File And Printer Sharing
-      Script SYSTEM_EnableFileAndPrinterSharing {
-        GetScript  = { }
-        TestScript = { return $null -ne (Get-NetFirewallRule -DisplayGroup 'File And Printer Sharing' -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.Profile -eq 'Domain' }) }
-        SetScript  = { Set-NetFirewallRule -DisplayGroup 'File And Printer Sharing' -Enabled True -Profile Domain }
-      }
-      #Enable Windows Firewall Remote Event Log Management
-      Script SYSTEM_EnableRemoteEventLogManagement {
-        GetScript  = { }
-        TestScript = { return $null -ne (Get-NetFirewallRule -DisplayGroup 'Remote Event Log Management' -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.Profile -eq 'Any' }) }
-        SetScript  = { Set-NetFirewallRule -DisplayGroup 'Remote Event Log Management' -Enabled True -Profile Any }
-      }
+      #Enable Windows Firewall File And Printer Sharing and Remote Event Log Management
+      #(SYSTEM_EnableFileAndPrinterSharing and SYSTEM_EnableRemoteEventLogManagement, defined once in scripts/common)
+      . $systemFirewallResources
       #Install the Remote Server Administration Tools for Active Directory Domain Services Tools
       WindowsFeature SYSTEM_ADS_Feature_RSAT-AD-Tools {
         Name                 = 'RSAT-AD-Tools'
@@ -389,15 +384,16 @@ try {
         # Publish the DNS A records for the SharePoint / Office Online host names
         # in the domain zone, so the farm nodes can resolve them (farm creation
         # binds e.g. oosweb.<domain> and fails with "The server did not respond"
-        # when the record is missing). Uses the native DnsServer module (present
-        # with the DNS Server role installed above); idempotent per record.
+        # when the record is missing). Uses DnsRecordA from DnsServerDsc, which
+        # drives the DnsServer module of the DNS Server role installed above.
         foreach ($dnsRecord in $ConfigurationData.NonNodeData.DnsRecords) {
           if ([string]::IsNullOrWhiteSpace($dnsRecord.Name) -or [string]::IsNullOrWhiteSpace($dnsRecord.IPAddress)) { continue }
-          Script "SYSTEM_ADS_DnsRecord_$($dnsRecord.Name)" {
-            DependsOn  = '[WaitForADDomain]WaitForDCReady'
-            GetScript  = "@{ Result = (Resolve-DnsName -Name '$($dnsRecord.Name).$fullQualifiedDomainName' -Type A -ErrorAction SilentlyContinue).IPAddress }"
-            TestScript = "(Resolve-DnsName -Name '$($dnsRecord.Name).$fullQualifiedDomainName' -Type A -DnsOnly -ErrorAction SilentlyContinue | Where-Object { `$_.IPAddress -eq '$($dnsRecord.IPAddress)' }) -ne `$null"
-            SetScript  = "`$existing = Get-DnsServerResourceRecord -ZoneName '$fullQualifiedDomainName' -Name '$($dnsRecord.Name)' -RRType A -ErrorAction SilentlyContinue; if (`$existing) { Remove-DnsServerResourceRecord -ZoneName '$fullQualifiedDomainName' -Name '$($dnsRecord.Name)' -RRType A -Force -ErrorAction SilentlyContinue }; Add-DnsServerResourceRecordA -ZoneName '$fullQualifiedDomainName' -Name '$($dnsRecord.Name)' -IPv4Address '$($dnsRecord.IPAddress)'"
+          DnsRecordA "SYSTEM_ADS_DnsRecord_$($dnsRecord.Name)" {
+            DependsOn   = '[WaitForADDomain]WaitForDCReady'
+            ZoneName    = $fullQualifiedDomainName
+            Name        = $dnsRecord.Name
+            IPv4Address = $dnsRecord.IPAddress
+            Ensure      = 'Present'
           }
         }
         # Provision only the entries that are real domain service accounts.

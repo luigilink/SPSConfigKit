@@ -362,8 +362,8 @@ Two variants are compiled:
 
 | Variant | Checked |
 |---------|---------|
-| Shipped defaults | Expected resources (IIS prerequisites and clean-up, IIS and HTTPERR logging, `xDscWebService`, the three request-size settings, registration key file, firewall rule, application pool identity, `SoftwarePackagesShare` folder and share), the `DependsOn` chain (features before the pull service, settings after it), no dangling `DependsOn`, the pull certificate thumbprint used by the PFX import and by the HTTPS endpoint (not the all-zero error placeholder), the PFX path and the published share path in the local `SoftwarePackages` folder, the share readable by `Authenticated Users` only, every credential encrypted, no dummy password in clear text. |
-| `SoftwarePackagesShare.ReadAccess` overridden | The share script grants read access to the listed accounts only. |
+| Shipped defaults | Expected resources (IIS prerequisites and clean-up, IIS and HTTPERR logging, `xDscWebService`, the three request-size settings, registration key file, firewall rule, application pool identity, `SoftwarePackagesShare` folder and `SmbShare`), the `DependsOn` chain (features before the pull service, settings after it), no dangling `DependsOn`, the pull certificate thumbprint used by the PFX import and by the HTTPS endpoint (not the all-zero error placeholder), the PFX path and the published share path in the local `SoftwarePackages` folder, the share readable by `Authenticated Users` only, every credential encrypted, no dummy password in clear text. |
+| `SoftwarePackagesShare.ReadAccess` overridden | The `SmbShare` resource grants read access to the listed accounts only. |
 
 Unlike the other suites, this one also stages the `.cer` in a temporary folder
 directly under the system drive (`C:\CfgCompilePull<8 hex digits>`, removed at
@@ -385,7 +385,7 @@ with `IsAdAccount = $false`, two domain service accounts and one user):
 
 | Variant | Checked |
 |---------|---------|
-| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the DNS record scripts, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, every credential encrypted, no dummy password in clear text. |
+| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, every credential encrypted, no dummy password in clear text. |
 | `ApplyEdgePolicies = $False` | No Edge policy GPO, while the organizational units and the accounts are still provisioned (regression guard of #88). |
 | `IsADCServer = $False` | No certificate authority, `Certreq` or `CertificateExport` resource, and the domain is still built. |
 

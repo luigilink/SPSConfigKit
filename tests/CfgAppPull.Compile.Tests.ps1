@@ -97,7 +97,7 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
       '[Firewall]MIDDLEWARE_PSDSCPullServerRule'
       '[WebAppPool]MIDDLEWARE_PullServer_AppPool'
       '[File]PULLSERVER_SoftwarePackagesFolder'
-      '[Script]PULLSERVER_SoftwarePackagesShare'
+      '[SmbShare]PULLSERVER_SoftwarePackagesShare'
     ) {
       $script:Ids | Should -Contain $_
     }
@@ -111,7 +111,7 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
       }
       $script:DependsOn['[IisLogging]MIDDLEWARE_IIS-ConfigureLogFolder'] | Should -Contain '[File]MIDDLEWARE_IIS-LogFolder'
       $script:DependsOn['[Registry]MIDDLEWARE_IIS-RegLogFolderHTTPERR'] | Should -Contain '[File]MIDDLEWARE_IIS-LogFolderHTTPERR'
-      $script:DependsOn['[Script]PULLSERVER_SoftwarePackagesShare'] | Should -Contain '[File]PULLSERVER_SoftwarePackagesFolder'
+      $script:DependsOn['[SmbShare]PULLSERVER_SoftwarePackagesShare'] | Should -Contain '[File]PULLSERVER_SoftwarePackagesFolder'
     }
 
     It 'has no DependsOn pointing to a resource missing from the MOF' {
@@ -136,8 +136,11 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
 
     It 'publishes the local SoftwarePackages folder, readable by Authenticated Users only' {
       (Get-DecodedBlock -Resource $script:Resources -Id '[File]PULLSERVER_SoftwarePackagesFolder').Contains('DestinationPath = "' + $script:LocalShare + '"') | Should -BeTrue
-      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]PULLSERVER_SoftwarePackagesShare'
-      $block.Contains("New-SmbShare -Name '$($script:ShareLeaf)' -Path '$($script:LocalShare)' -FullAccess 'BUILTIN\Administrators' -ReadAccess 'Authenticated Users' | Out-Null") | Should -BeTrue
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[SmbShare]PULLSERVER_SoftwarePackagesShare'
+      $block.Contains('Name = "' + $script:ShareLeaf + '"') | Should -BeTrue
+      $block.Contains('Path = "' + $script:LocalShare + '"') | Should -BeTrue
+      $block | Should -Match 'FullAccess\s*=\s*\{\s*"BUILTIN\\Administrators"\s*\}'
+      $block | Should -Match 'ReadAccess\s*=\s*\{\s*"NT AUTHORITY\\Authenticated Users"\s*\}'
     }
 
     It 'encrypts every credential and leaks no clear-text password' {
@@ -159,8 +162,8 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
     }
 
     It 'grants read access to the listed accounts only' {
-      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]PULLSERVER_SoftwarePackagesShare'
-      $block.Contains("-ReadAccess 'CONTOSO\svcspssetup','CONTOSO\Domain Computers' | Out-Null") | Should -BeTrue
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[SmbShare]PULLSERVER_SoftwarePackagesShare'
+      $block | Should -Match 'ReadAccess\s*=\s*\{\s*"CONTOSO\\svcspssetup"\s*,\s*"CONTOSO\\Domain Computers"\s*\}'
       $block | Should -Not -Match 'Authenticated Users'
     }
 

@@ -112,10 +112,10 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       '[Script]ConfigureEdgePolicies'
       '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU'
       '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU'
-      '[Script]SYSTEM_ADS_DnsRecord_sharepoint'
-      '[Script]SYSTEM_ADS_DnsRecord_sharepoint-admin'
-      '[Script]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
-      '[Script]SYSTEM_ADS_DnsRecord_oosweb'
+      '[DnsRecordA]SYSTEM_ADS_DnsRecord_sharepoint'
+      '[DnsRecordA]SYSTEM_ADS_DnsRecord_sharepoint-admin'
+      '[DnsRecordA]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
+      '[DnsRecordA]SYSTEM_ADS_DnsRecord_oosweb'
       '[ADUser]SYSTEM_ADS_CreateServiceAccount_SQLSERVER'
       '[ADUser]SYSTEM_ADS_CreateServiceAccount_ADSYNC'
       '[ADObjectPermissionEntry]SYSTEM_ADS_GrantADSyncReplicateDirectoryChanges'
@@ -147,7 +147,7 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:DependsOn['[PendingReboot]RebootOnSignalFromCreateADForest'] | Should -Contain '[ADDomain]SYSTEM_ADS_CreateADForest'
       $script:DependsOn['[WaitForADDomain]WaitForDCReady'] | Should -Contain '[PendingReboot]RebootOnSignalFromCreateADForest'
       foreach ($id in '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU', '[ADOrganizationalUnit]SYSTEM_ADS_CreateINT_OU',
-        '[Script]SYSTEM_ADS_DnsRecord_oosweb', '[Script]ConfigureEdgePolicies', '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority') {
+        '[DnsRecordA]SYSTEM_ADS_DnsRecord_oosweb', '[Script]ConfigureEdgePolicies', '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority') {
         $script:DependsOn[$id] | Should -Contain '[WaitForADDomain]WaitForDCReady' -Because "$id needs the domain"
       }
     }
@@ -185,8 +185,10 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     }
 
     It 'publishes the DNS records of the configuration with the configured address' {
-      $block = Get-DecodedBlock -Resource $script:Resources -Id '[Script]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
-      $block.Contains("Add-DnsServerResourceRecordA -ZoneName 'contoso.com' -Name 'sharepoint-workflow' -IPv4Address '10.1.1.41'") | Should -BeTrue
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[DnsRecordA]SYSTEM_ADS_DnsRecord_sharepoint-workflow'
+      $block | Should -Match 'ZoneName\s*=\s*"contoso\.com"'
+      $block | Should -Match 'Name\s*=\s*"sharepoint-workflow"'
+      $block | Should -Match 'IPv4Address\s*=\s*"10\.1\.1\.41"'
     }
 
     It 'exports every PFX with the encrypted password of its own certificate secret: <_>' -ForEach @(

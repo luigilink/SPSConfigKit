@@ -49,6 +49,7 @@ versions below are the ones currently pinned:
 | ActiveDirectoryCSDsc            | 5.0.0      |
 | CertificateDsc                  | 6.0.0      |
 | ComputerManagementDsc           | 10.0.0     |
+| DnsServerDsc                    | 3.0.3      |
 | NetworkingDsc                   | 9.1.0      |
 | OfficeOnlineServerDsc           | 1.5.0      |
 | PSDscResources                  | 2.12.0.0   |

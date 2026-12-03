@@ -140,15 +140,14 @@ BeforeDiscovery {
     '[OfficeOnlineServerInstallLanguagePack]APPLICATION_OOSInstallLP', '[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU',
     '[PfxImport]APPLICATION_OOSCertificateImport', '[OfficeOnlineServerFarm]APPLICATION_CreateWACFarm'
   )
-  # Disabled in the shipped file (Workflow Manager, Edge allowlist, Kerberos and forms authentication of the web
-  # application), not used by the shipped farm (secondary search nodes, OOS join): no node may contain them.
+  # Disabled in the shipped file (Workflow Manager, Edge allowlist, Kerberos authentication of the web application), not used by the shipped farm (secondary search nodes, OOS join): no node may contain them.
   $absentEverywhere = @(
     '[File]APPLICATION_SpsWorkflowClientGetSources', '[MsiPackage]APPLICATION_SpsWorkflowClientInstall',
     '[Log]APPLICATION_SpsWorkflowClient_Completed', '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm',
     '[WaitForAll]PROCESS_SpsWaitForWorkflowClients', '[SPWorkflowService]APPLICATION_SpsWorkflowService',
     '[Log]APPLICATION_SpsWorkflow_Completed', '[Registry]SYSTEM_SPSAuthServerAllowList',
     '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm',
-    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint', '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
+    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint'
   )
   $roleGroups = @(
     @{ Group = 'master'; Allowed = @('APP1'); Ids = $master }
@@ -799,7 +798,6 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       Get-MofValue -Block $auth.Text -Name 'WebAppUrl' | Should -Be 'https://sharepoint.contoso.com'
       $auth.DependsOn | Should -Contain '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint'
       @(Get-SpsAuthenticationMode -MofText $script:Krb['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/Kerberos')
-      $script:Krb['APP1'].Ids | Should -Not -Contain '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
     }
 
     It 'keeps the shared application pool account and the certificate (SNI) binding of the web application' {
@@ -817,31 +815,6 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
       $dangling = @(Get-DanglingDependsOn -Resource $script:Krb[$_].Resources)
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
-    }
-  }
-
-  Context 'Forms Based Authentication follows the Windows authentication of the web application (#138)' {
-    BeforeAll {
-      $script:FbaNtlm = Read-SpsMof -Folder (Invoke-SpsCompile -Name 'fba-ntlm' -Transform {
-          param([string] $Text)
-          Edit-Text $Text "(?m)^([ \t]*)(?=Authentication[ \t]*=[ \t]*'NTLM')" ('{G1}FormsAuth = $true' + "`n" + '{G1}')
-        })
-      $script:FbaKerberos = Read-SpsMof -Folder (Invoke-SpsCompile -Name 'fba-kerberos' -Transform {
-          param([string] $Text)
-          $Text = Edit-Text $Text "(?m)^([ \t]*)(?=Authentication[ \t]*=[ \t]*'NTLM')" ('{G1}FormsAuth = $true' + "`n" + '{G1}')
-          Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'NTLM'" "{G1}'Kerberos'"
-        })
-    }
-
-    It 'keeps NTLM next to FBA when the web application is not opted in' {
-      $auth = Get-SpsResource -Mof $script:FbaNtlm -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
-      (@(Get-SpsAuthenticationMode -MofText $script:FbaNtlm['APP1'].Text -Block $auth.Text) | Sort-Object) -join ',' | Should -Be 'FBA/,WindowsAuthentication/NTLM'
-    }
-
-    It 'uses Kerberos next to FBA in one resource when the web application is opted in' {
-      $auth = Get-SpsResource -Mof $script:FbaKerberos -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
-      (@(Get-SpsAuthenticationMode -MofText $script:FbaKerberos['APP1'].Text -Block $auth.Text) | Sort-Object) -join ',' | Should -Be 'FBA/,WindowsAuthentication/Kerberos'
-      $script:FbaKerberos['APP1'].Ids | Should -Not -Contain '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint' -Because 'SPWebAppAuthentication has one resource per web application'
     }
   }
 

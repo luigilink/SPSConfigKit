@@ -14,18 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     farm and the shipped `.psd1` files (which carry `Authentication = 'NTLM'` as a sample) compile the same MOF.
   - `CfgAppPdc` registers the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` of each Kerberos web application on the
     shared `IISAPP` application pool account (`ADServicePrincipalName` of `ActiveDirectoryDsc` 6.7.1, after the
-    `ADUser` resource that creates the account). The compilation fails on an invalid value, a missing `IISAPP`
-    account, a `HostName` outside the domain, a host name without an A record in `NonNodeData.DnsRecords` (a CNAME
-    does not work with Kerberos) and a duplicate SPN. `CfgAppSps` does not check the SPNs.
+    `ADUser` resource that creates the account). The compilation fails on an invalid value, a host name
+    without an A record in `NonNodeData.DnsRecords` (a CNAME does not work with Kerberos) and a duplicate SPN. `CfgAppSps` does not check the SPNs.
   - `CfgAppSps` sets the Windows authentication of the Default zone to Kerberos (`SPWebAppAuthentication`,
-    `WindowsAuthMethod = 'Kerberos'`) and the compilation fails on an invalid value. For a web application with
-    `FormsAuth`, the Windows authentication of the same `SPWebAppAuthentication` resource follows the setting (it was
-    always NTLM). IIS is left to SharePoint: the kit writes no IIS or `web.config` setting.
+    `WindowsAuthMethod = 'Kerberos'`) and the compilation fails on an invalid value. IIS is left to SharePoint: the kit writes no IIS or `web.config` setting.
   - New wiki section "Kerberos web applications" (`Configuration`) and a validation procedure in `Usage`
     (`setspn -L`, `setspn -X`, `klist`, browser test, going back to NTLM). The default zone only: other zones, a
     dedicated account per web application and constrained delegation are not covered.
   - `tests/CfgAppPdc.Compile.Tests.ps1` and `tests/CfgAppSps.Compile.Tests.ps1` cover the Kerberos variants (SPN and
-    authentication resources), FBA with Kerberos, the invalid values and the duplicate SPN, and that the shipped
+    authentication resource), the invalid values and the duplicate SPN, and that the shipped
     defaults still create none of these resources; `tests/ConfigData.Tests.ps1` checks the value. The changes are only
     validated by compilation and static checks, not on a real farm (SPN registration, tickets and the browser test need a
     lab farm).

@@ -836,14 +836,13 @@ Prerequisites and rules, checked at compile time unless stated otherwise:
   already registered on another account to `IISAPP`: check `setspn -X` first when the host name was used before. A
   dedicated account per web application, constrained delegation and the other zones (Intranet, Extranet, ...) are not
   covered.
-- **`HostName`** is `<host>.<DomainName>`, a single label in the domain zone (the same name as the `HostHeader` of the
-  web application).
+- **`HostName`** is `<host>.<DomainName>`, the `HostHeader` of the web application; its first label is the A record
+  name and the short-name SPN.
 - **A record, not CNAME.** `HostName` must have an A record in `NonNodeData.DnsRecords` of `CfgAppPdc.psd1` (the
   compilation fails otherwise). With a CNAME the client asks for a ticket for the target name instead of the SPN
   registered here, and Kerberos fails. The kit only creates A records; it cannot detect a CNAME created by hand or by
   another tool, so check it with `Resolve-DnsName <host> -Type CNAME`.
-- **`IISAPP`** must be an AD account of `Secrets.psd1` (`IsAdAccount` not `$false`), the same entry the farm uses as
-  application pool account.
+- **`IISAPP`** is the AD account of `Secrets.psd1` the farm already uses as application pool account.
 - **Value** other than `NTLM` / `Kerberos`: the compilation of `CfgAppPdc` and of `CfgAppSps` fails and names the web
   application.
 - **Browser.** Edge sends Kerberos tickets only to the hosts of its `AuthServerAllowlist` policy (pushed by the
@@ -853,10 +852,6 @@ Prerequisites and rules, checked at compile time unless stated otherwise:
 when the domain has several controllers, then apply `CfgAppSps` with `Authentication = 'Kerberos'`. A farm that applies
 Kerberos before the SPNs exist falls back to NTLM or fails the login, depending on the client. The validation
 procedure is in [Usage](Usage#optional-kerberos-web-applications).
-
-**Forms Based Authentication.** `SPWebAppAuthentication` has one resource per web application, so a web application with
-`FormsAuth = $true` keeps its single `APPLICATION_SpsWebApplicationFBA_<Name>` resource, whose Windows authentication
-is Kerberos when `Authentication = 'Kerberos'` and NTLM otherwise (as before).
 
 **Going back to NTLM.** `NTLM` configures nothing, so the kit does not revert a zone that was set to Kerberos: change
 it with `Set-SPWebApplication` (see [Usage](Usage#optional-kerberos-web-applications)). Not validated on a real farm:

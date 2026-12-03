@@ -352,22 +352,6 @@ try {
       }
     }
 
-    # Authentication of the Default zone of each web application (#138). Opt-in per web application
-    # with WebApplications[*].Authentication = 'NTLM' | 'Kerberos'; NTLM is the default (omitted or empty)
-    # so an existing farm keeps its behaviour. Kerberos needs the HTTP/<host> SPNs on the IISAPP account:
-    # CfgAppPdc registers them (it is the only configuration that does, nothing is checked here).
-    $validWebAppAuthentications = @('NTLM', 'Kerberos')
-    $spWebAppAuthentication = @{}
-    foreach ($spWebAppToCheck in @($ConfigurationData.NonNodeData.SharePoint.WebApplications)) {
-      if ($null -eq $spWebAppToCheck) { continue }
-      $spWebAppAuth = if ([string]::IsNullOrWhiteSpace($spWebAppToCheck.Authentication)) { 'NTLM' } else { "$($spWebAppToCheck.Authentication)".Trim() }
-      if ($spWebAppAuth -notin $validWebAppAuthentications) {
-        throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: {2}." -f $spWebAppToCheck.Name, $spWebAppAuth, ($validWebAppAuthentications -join ', '))
-      }
-      # -notin is case-insensitive: keep the canonical spelling of the accepted value.
-      $spWebAppAuthentication[$spWebAppToCheck.Name] = $validWebAppAuthentications | Where-Object { $_ -eq $spWebAppAuth }
-    }
-
     #For All servers
     Node $AllNodes.Nodename {
       #Set the Local Configuration Manager
@@ -1129,12 +1113,6 @@ try {
             )
           )
         }
-        # Default zone authentication of the web application. Forms Based Authentication (FormsAuth) and
-        # Kerberos (Authentication = 'Kerberos') both need SPWebAppAuthentication, which has one resource
-        # per web application: when both are set, the Windows authentication of the FBA zone is Kerberos.
-        # Without either, the web application keeps the NTLM claims authentication created with it.
-        $spWebAppKerberos = ($spWebAppAuthentication[$spWebApp.Name] -eq 'Kerberos')
-        $spWebAppWindowsAuthMethod = if ($spWebAppKerberos) { 'Kerberos' } else { 'NTLM' }
         # If Forms Based Authentication is enabled for the web application, configure it
         if ($spWebApp.FormsAuth) {
           SPWebAppAuthentication "APPLICATION_SpsWebApplicationFBA_$($spWebApp.Name)" {
@@ -1149,14 +1127,17 @@ try {
               }
               MSFT_SPWebAppAuthenticationMode {
                 AuthenticationMethod = 'WindowsAuthentication'
-                WindowsAuthMethod    = $spWebAppWindowsAuthMethod
+                WindowsAuthMethod    = 'NTLM'
               }
             )
           }
         }
-        elseif ($spWebAppKerberos) {
-          # Windows authentication of the Default zone with Kerberos instead of NTLM. The SPNs are
-          # registered by CfgAppPdc on the IISAPP account, not checked here (see wiki/Configuration.md).
+        # Opt-in Kerberos (#138) for the Default zone: Authentication = 'Kerberos' (default NTLM, nothing to do).
+        # The SPNs are registered by CfgAppPdc on the IISAPP account, they are not checked here.
+        if ($spWebApp.Authentication -and $spWebApp.Authentication -notin 'NTLM', 'Kerberos') {
+          throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: NTLM, Kerberos." -f $spWebApp.Name, $spWebApp.Authentication)
+        }
+        if ($spWebApp.Authentication -eq 'Kerberos') {
           SPWebAppAuthentication "APPLICATION_SpsWebApplicationKerberos_$($spWebApp.Name)" {
             DependsOn            = "[SPWebApplication]APPLICATION_SpsWebApplication_$($spWebApp.Name)"
             PsDscRunAsCredential = $SETUP

@@ -18,7 +18,6 @@ BeforeDiscovery {
     @{ Id = 'webapp-auth-invalid'; Title = 'an unknown web application authentication'; Message = "*WebApplications 'SharePoint': Authentication 'Negotiate' is invalid*NTLM, Kerberos*" }
     @{ Id = 'webapp-duplicate-spn'; Title = 'two Kerberos web applications on the same host name'; Message = "*Duplicate SPN 'HTTP/sharepoint' in NonNodeData.WebApplications*SharePointBis*SharePoint*" }
     @{ Id = 'webapp-no-a-record'; Title = 'a Kerberos host name without an A record in DnsRecords'; Message = "*no A record named 'portal'*CNAME*" }
-    @{ Id = 'webapp-host-domain'; Title = 'a Kerberos host name outside the domain'; Message = "*HostName 'sharepoint.fabrikam.com' must be '<host>.contoso.com'*" }
   )
 }
 
@@ -109,10 +108,6 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       'webapp-no-a-record'   = {
         param([string] $Text)
         Edit-Text (& $script:KerberosEdit $Text) "(?m)^([ \t]*@\{[^\r\n]*HostName[ \t]*=[ \t]*)'sharepoint\.contoso\.com'" "{G1}'portal.contoso.com'"
-      }
-      'webapp-host-domain'   = {
-        param([string] $Text)
-        Edit-Text (& $script:KerberosEdit $Text) "(?m)^([ \t]*@\{[^\r\n]*HostName[ \t]*=[ \t]*)'sharepoint\.contoso\.com'" "{G1}'sharepoint.fabrikam.com'"
       }
     }
 

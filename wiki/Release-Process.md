@@ -390,9 +390,9 @@ with `IsAdAccount = $False`, three domain service accounts, `IISAPP` among them,
 | `IsADCServer = $False` | No certificate authority, `Certreq` or `CertificateExport` resource, and the domain is still built. |
 | Web application with `Authentication = 'Kerberos'` (#138) | Exactly two `ADServicePrincipalName` resources, `HTTP/sharepoint` and `HTTP/sharepoint.contoso.com`, on the `IISAPP` account (`sAMAccountName`), each after the `ADUser` of `IISAPP`; the A record still published; no dangling `DependsOn`. |
 
-Four invalid web application settings are also compiled and must **fail** with a message that names the setting and
+Three invalid web application settings are also compiled and must **fail** with a message that names the setting and
 leave **no node MOF**: an unknown `Authentication`, two Kerberos web applications on the same host name (duplicate SPN),
-a Kerberos host name without an A record in `DnsRecords`, a Kerberos host name outside the domain.
+a Kerberos host name without an A record in `DnsRecords`.
 
 #### CfgAppSps
 
@@ -425,7 +425,6 @@ compiled to check that the compilation stops.
 | SQL connection encryption `Mandatory` with the certificate host name | The level and `DatabaseServerCertificateHostName` on the `SPFarm` of the master and of both joining nodes. |
 | Optional blocks: Central Administration over HTTP on another port, no My Site, no Office Online Server, Edge allowlist enabled | Three node MOFs; no Office Online Server resource anywhere (trust, WOPI binding, suppression); no Central Administration certificate binding, the port, no URL and the HTTP e-mail URL; no quota template or personal-site content database while the My Site host stays; the Edge allowlist registry value on every node, before the completion marker. |
 | Web application with `Authentication = 'Kerberos'` (#138) | On the master, an `SPWebAppAuthentication` for the Default zone with Windows authentication `Kerberos`, after the web application, which keeps the `IISAPP` account and its certificate / SNI binding; no IIS setting is written; no dangling `DependsOn`. The shipped farm contains none of these resources. |
-| `FormsAuth` with and without `Kerberos` (#138) | One `SPWebAppAuthentication` resource carrying the FBA mode and the Windows mode, `NTLM` unless the web application is Kerberos (then `Kerberos`, and no second authentication resource). |
 
 ##### Invalid configurations
 

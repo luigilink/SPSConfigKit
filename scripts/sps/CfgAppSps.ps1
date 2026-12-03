@@ -1132,20 +1132,20 @@ try {
             )
           }
         }
-        # Opt-in Kerberos (#138) for the Default zone: Authentication = 'Kerberos' (default NTLM, nothing to do).
-        # The SPNs are registered by CfgAppPdc on the IISAPP account, they are not checked here.
-        if ($spWebApp.Authentication -and $spWebApp.Authentication -notin 'NTLM', 'Kerberos') {
-          throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: NTLM, Kerberos." -f $spWebApp.Name, $spWebApp.Authentication)
-        }
-        if ($spWebApp.Authentication -eq 'Kerberos') {
-          SPWebAppAuthentication "APPLICATION_SpsWebApplicationKerberos_$($spWebApp.Name)" {
+        # Optional Windows authentication method of the Default zone (#138): Authentication = 'NTLM' | 'Kerberos'.
+        # Omitted, the web application keeps the default (NTLM). The SPNs are managed outside the kit (AD team).
+        if ($spWebApp.Authentication) {
+          if ($spWebApp.Authentication -notin 'NTLM', 'Kerberos') {
+            throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: NTLM, Kerberos." -f $spWebApp.Name, $spWebApp.Authentication)
+          }
+          SPWebAppAuthentication "APPLICATION_SpsWebApplicationAuthentication_$($spWebApp.Name)" {
             DependsOn            = "[SPWebApplication]APPLICATION_SpsWebApplication_$($spWebApp.Name)"
             PsDscRunAsCredential = $SETUP
             WebAppUrl            = "$($spWebApp.Url)"
             Default              = @(
               MSFT_SPWebAppAuthenticationMode {
                 AuthenticationMethod = 'WindowsAuthentication'
-                WindowsAuthMethod    = 'Kerberos'
+                WindowsAuthMethod    = $spWebApp.Authentication
               }
             )
           }

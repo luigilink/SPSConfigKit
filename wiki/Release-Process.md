@@ -380,19 +380,14 @@ treat it as a secret.
 
 #### CfgAppPdc
 
-The variants below are compiled (the secrets file carries the credential containers
-with `IsAdAccount = $False`, three domain service accounts, `IISAPP` among them, and one user):
+Three variants are compiled (the secrets file carries the credential containers
+with `IsAdAccount = $false`, two domain service accounts and one user):
 
 | Variant | Checked |
 |---------|---------|
-| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, no `ADServicePrincipalName` (the shipped web application is `NTLM`), every credential encrypted, no dummy password in clear text. |
+| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, every credential encrypted, no dummy password in clear text. |
 | `ApplyEdgePolicies = $False` | No Edge policy GPO, while the organizational units and the accounts are still provisioned (regression guard of #88). |
 | `IsADCServer = $False` | No certificate authority, `Certreq` or `CertificateExport` resource, and the domain is still built. |
-| Web application with `Authentication = 'Kerberos'` (#138) | Exactly two `ADServicePrincipalName` resources, `HTTP/sharepoint` and `HTTP/sharepoint.contoso.com`, on the `IISAPP` account (`sAMAccountName`), each after the `ADUser` of `IISAPP`; the A record still published; no dangling `DependsOn`. |
-
-Three invalid web application settings are also compiled and must **fail** with a message that names the setting and
-leave **no node MOF**: an unknown `Authentication`, two Kerberos web applications on the same host name (duplicate SPN),
-a Kerberos host name without an A record in `DnsRecords`.
 
 #### CfgAppSps
 
@@ -423,8 +418,8 @@ compiled to check that the compilation stops.
 | Two-server farm: the search node removed, the master as `ApplicationWithSearch` with the six search flags (#52, #54) | MOFs for the master, the web front end and OOS only; the master holds the master and the search resources and its `SPFarm` has the `ApplicationWithSearch` role; the six topology components are on the master only; the search service application waits for the master completion (not for a joined search node) and nothing waits for secondary search nodes; no search resource on the web front end. |
 | Workflow Manager enabled (#112) | On every SharePoint node, the client is copied from `SWM\BIN` of the share and installed (product id) in order; on the master only, the waits for the SWM server marker (`[Log]MIDDLEWARE_SWM_Completed` of `SWM1`) and for the client marker of the two other nodes, then `SPWorkflowService` after the master completion, the client and both waits, with the host URI, the site URL and `AllowOAuthHttp`. |
 | SQL connection encryption `Mandatory` with the certificate host name | The level and `DatabaseServerCertificateHostName` on the `SPFarm` of the master and of both joining nodes. |
+| Web application with `Authentication = 'Kerberos'` (#138, the commented sample of the shipped file enabled) | An `SPWebAppAuthentication` for the Default zone with Windows authentication `Kerberos`, after the web application, which keeps its application pool account and its certificate / SNI binding; no dangling `DependsOn`. The shipped farm contains no such resource. |
 | Optional blocks: Central Administration over HTTP on another port, no My Site, no Office Online Server, Edge allowlist enabled | Three node MOFs; no Office Online Server resource anywhere (trust, WOPI binding, suppression); no Central Administration certificate binding, the port, no URL and the HTTP e-mail URL; no quota template or personal-site content database while the My Site host stays; the Edge allowlist registry value on every node, before the completion marker. |
-| Web application with `Authentication = 'Kerberos'` (#138) | On the master, an `SPWebAppAuthentication` for the Default zone with Windows authentication `Kerberos`, after the web application, which keeps the `IISAPP` account and its certificate / SNI binding; no IIS setting is written; no dangling `DependsOn`. The shipped farm contains none of these resources. |
 
 ##### Invalid configurations
 

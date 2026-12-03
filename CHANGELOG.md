@@ -7,25 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Kerberos authentication for the SharePoint web applications, opt-in per web application (#138)
-  - New key `Authentication = 'NTLM' | 'Kerberos'` on each web application: `NonNodeData.SharePoint.WebApplications[*]`
-    in `CfgAppSps.psd1` and the new optional `NonNodeData.WebApplications[*]` (`Name`, `HostName`, `Authentication`)
-    in `CfgAppPdc.psd1`. `NTLM` is the default (also when the key is omitted) and configures nothing, so an existing
-    farm and the shipped `.psd1` files (which carry `Authentication = 'NTLM'` as a sample) compile the same MOF.
-  - `CfgAppPdc` registers the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` of each Kerberos web application on the
-    shared `IISAPP` application pool account (`ADServicePrincipalName` of `ActiveDirectoryDsc` 6.7.1, after the
-    `ADUser` resource that creates the account). The compilation fails on an invalid value, a host name
-    without an A record in `NonNodeData.DnsRecords` (a CNAME does not work with Kerberos) and a duplicate SPN. `CfgAppSps` does not check the SPNs.
-  - `CfgAppSps` sets the Windows authentication of the Default zone to Kerberos (`SPWebAppAuthentication`,
-    `WindowsAuthMethod = 'Kerberos'`) and the compilation fails on an invalid value. IIS is left to SharePoint: the kit writes no IIS or `web.config` setting.
+- Optional Kerberos authentication for the SharePoint web applications (#138)
+  - New optional key `Authentication = 'NTLM' | 'Kerberos'` on each entry of `NonNodeData.SharePoint.WebApplications`
+    in `CfgAppSps.psd1`. When set, `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`) for the
+    Default zone; any other value fails the compilation. When omitted (the shipped file has it commented as a sample)
+    nothing is configured, so an existing farm compiles the same MOF. SharePoint configures IIS itself: the kit
+    writes no IIS or `web.config` setting.
+  - The SPNs (`HTTP/<host>` and `HTTP/<host>.<DomainName>` on the application pool account) and the A record of the
+    host name (a CNAME does not work with Kerberos) are prerequisites managed outside the kit (AD team); the kit
+    neither creates nor checks them.
   - New wiki section "Kerberos web applications" (`Configuration`) and a validation procedure in `Usage`
-    (`setspn -L`, `setspn -X`, `klist`, browser test, going back to NTLM). The default zone only: other zones, a
-    dedicated account per web application and constrained delegation are not covered.
-  - `tests/CfgAppPdc.Compile.Tests.ps1` and `tests/CfgAppSps.Compile.Tests.ps1` cover the Kerberos variants (SPN and
-    authentication resource), the invalid values and the duplicate SPN, and that the shipped
-    defaults still create none of these resources; `tests/ConfigData.Tests.ps1` checks the value. The changes are only
-    validated by compilation and static checks, not on a real farm (SPN registration, tickets and the browser test need a
-    lab farm).
+    (`setspn -L`, `setspn -X`, `klist`, browser test, going back to NTLM). The default zone only.
+  - `tests/CfgAppSps.Compile.Tests.ps1` checks the Kerberos variant and the invalid value, and that the shipped
+    defaults create no such resource; `tests/ConfigData.Tests.ps1` checks the value. Only validated by compilation
+    and static checks, not on a real farm.
 
 ## [1.11.0] - 2026-12-03
 

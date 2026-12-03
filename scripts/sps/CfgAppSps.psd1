@@ -291,11 +291,10 @@
           HostHeader      = 'sharepoint.contoso.com'
           Port            = 443
           CertName        = 'SharePointCert'
-          # Authentication of the Default zone: 'NTLM' (the default when omitted) or 'Kerberos'. Kerberos is
-          # opt-in: set it here AND on the same web application of CfgAppPdc.psd1 (NonNodeData.WebApplications),
-          # which registers the HTTP/<host> SPNs on the IISAPP account and needs an A record for the host.
-          # Apply CfgAppPdc first. See wiki/Configuration.md (Kerberos web applications) before enabling it.
-          Authentication  = 'NTLM'
+          # Optional: Windows authentication method of the Default zone, 'NTLM' or 'Kerberos'. Omitted = NTLM.
+          # Kerberos needs the HTTP/<host> SPNs on the application pool account (IISAPP) and an A record for the
+          # host, both managed outside the kit. See wiki/Configuration.md (Kerberos web applications).
+          # Authentication  = 'Kerberos'
           ManagedPath     = @(
             @{
               Name        = 'Search'

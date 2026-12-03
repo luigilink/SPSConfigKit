@@ -262,18 +262,17 @@ this procedure.
 
 ## Optional: Kerberos web applications
 
-By default the web applications use NTLM. To switch one to Kerberos (the keys, the prerequisites and the compile-time
-checks are in [Configuration](Configuration#kerberos-web-applications-authentication)):
+By default the web applications use NTLM. To switch one to Kerberos (see
+[Configuration](Configuration#kerberos-web-applications-authentication) for the key and the prerequisites):
 
-1. In `CfgAppPdc.psd1`, set `Authentication = 'Kerberos'` on the entry of `NonNodeData.WebApplications` (its
-   `HostName` needs an A record in `DnsRecords`). Compile and apply `CfgAppPdc` **first**: it registers the SPNs on the
-   `IISAPP` account.
-2. Wait for the replication if the domain has several controllers, then set `Authentication = 'Kerberos'` on the same
-   web application of `CfgAppSps.psd1`, recompile and apply the farm. Changing the authentication of the zone can
-   restart the IIS site of the web application: do it in a maintenance window on a production farm.
+1. Check that the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` are registered on the `IISAPP` account and that
+   the host name has an A record. The kit does not manage them: ask the AD team.
+2. Set `Authentication = 'Kerberos'` on the web application of `CfgAppSps.psd1`, recompile and apply the farm.
+   Changing the authentication of the zone can restart the IIS site of the web application: do it in a maintenance
+   window on a production farm.
 
-**Validation.** The changes are checked by compilation only; validate them on the farm (the account is `svcspsiisapp`
-and the host `sharepoint.contoso.com` in the sample):
+**Validation.** The change is checked by compilation only; validate it on the farm (the account is `svcspsiisapp` and
+the host `sharepoint.contoso.com` in the sample):
 
 ```powershell
 # On a domain-joined machine with the AD tools: both SPNs are on the IISAPP account, and no duplicate exists
@@ -295,20 +294,11 @@ klist
 `klist` must list a ticket for `HTTP/sharepoint.contoso.com`; without it the browser used NTLM. Typical causes: the
 SPN is missing, on another account or duplicated (`setspn -X`), the host name is a CNAME, the site is neither in the
 Edge `AuthServerAllowlist` nor in the Local intranet zone, or the clocks differ by more than 5 minutes. Repeated
-authentication prompts or `401` errors with a ticket point to an SPN on the wrong account. Then check the crawl, Office Online Server and the My Site host.
+authentication prompts or `401` errors with a ticket point to an SPN on the wrong account. Then check the crawl,
+Office Online Server and the My Site host.
 
-**Going back to NTLM.** Setting `Authentication = 'NTLM'` does not revert the zone (nothing is configured for NTLM).
-On the SharePoint master:
-
-```powershell
-$webApp = 'https://sharepoint.contoso.com'
-$provider = New-SPAuthenticationProvider -UseWindowsIntegratedAuthentication -DisableKerberos
-Set-SPWebApplication -Identity $webApp -Zone Default -AuthenticationProvider $provider
-```
-
-Remove the SPNs with `setspn -D HTTP/sharepoint svcspsiisapp` and `setspn -D HTTP/sharepoint.contoso.com svcspsiisapp`
-(the kit never removes an SPN), and set `Authentication = 'NTLM'` in both `.psd1` files so a later apply does not ask for
-Kerberos again.
+**Going back to NTLM.** Set `Authentication = 'NTLM'` and apply the farm again: the Windows authentication of the
+Default zone is set back to NTLM. Omitting the key does not revert a zone that was set to Kerberos.
 
 ## Optional: the PDC and its reboots
 

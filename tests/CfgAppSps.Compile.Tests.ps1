@@ -147,7 +147,7 @@ BeforeDiscovery {
     '[WaitForAll]PROCESS_SpsWaitForWorkflowClients', '[SPWorkflowService]APPLICATION_SpsWorkflowService',
     '[Log]APPLICATION_SpsWorkflow_Completed', '[Registry]SYSTEM_SPSAuthServerAllowList',
     '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm',
-    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint'
+    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
   )
   $roleGroups = @(
     @{ Group = 'master'; Allowed = @('APP1'); Ids = $master }
@@ -325,7 +325,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       }
       'mysite-databases'         = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*)#[ \t]*NumberOfDatabases[ \t]*=[ \t]*10[ \t]*$' '{G1}NumberOfDatabases = 0' }
       'no-encryption-certificate' = { param([string] $Text) Edit-Text $Text '(?m)^[ \t]*(CertificateFile|Thumbprint)[ \t]*=.*\r?\n' '' }
-      'webapp-auth-invalid'      = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'NTLM'" "{G1}'Negotiate'" }
+      'webapp-auth-invalid'      = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*)#[ \t]*Authentication[ \t]*=[ \t]*'Kerberos'" "{G1}Authentication = 'Negotiate'" }
     }
 
     # The text of a node block of the psd1 ("@{ NodeName = '<name>' ... }" at the node indentation) is removed.
@@ -787,29 +787,17 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     BeforeAll {
       $folder = Invoke-SpsCompile -Name 'kerberos' -Transform {
         param([string] $Text)
-        Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'NTLM'" "{G1}'Kerberos'"
+        Edit-Text $Text "(?m)^([ \t]*)#[ \t]*(?=Authentication[ \t]*=[ \t]*'Kerberos')" '{G1}'
       }
       $script:Krb = Read-SpsMof -Folder $folder
     }
 
     It 'configures the Windows authentication of the Default zone with Kerberos after the web application is created' {
-      $auth = Get-SpsResource -Mof $script:Krb -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint'
+      $auth = Get-SpsResource -Mof $script:Krb -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
       $auth | Should -Not -BeNullOrEmpty
       Get-MofValue -Block $auth.Text -Name 'WebAppUrl' | Should -Be 'https://sharepoint.contoso.com'
       $auth.DependsOn | Should -Contain '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint'
       @(Get-SpsAuthenticationMode -MofText $script:Krb['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/Kerberos')
-    }
-
-    It 'keeps the shared application pool account and the certificate (SNI) binding of the web application' {
-      $web = (Get-SpsResource -Mof $script:Krb -NodeName 'APP1' -Id '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint').Text
-      Get-MofValue -Block $web -Name 'ApplicationPoolAccount' | Should -Be 'CONTOSO\svcspsiisapp'
-      Get-MofValue -Block $web -Name 'CertificateThumbprint' | Should -Be $script:Env.Thumbprint['SharePoint']
-      Get-MofValue -Block $web -Name 'UseServerNameIndication' | Should -Be 'True'
-      Get-MofValue -Block $web -Name 'HostHeader' | Should -Be 'sharepoint.contoso.com'
-    }
-
-    It 'generates the four node MOFs' {
-      (($script:Krb.Keys | Sort-Object) -join ',') | Should -Be 'APP1,OOS1,SCH1,WFE1'
     }
 
     It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {

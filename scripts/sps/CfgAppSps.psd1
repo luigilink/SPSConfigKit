@@ -291,10 +291,7 @@
           HostHeader      = 'sharepoint.contoso.com'
           Port            = 443
           CertName        = 'SharePointCert'
-          # Optional: Windows authentication method of the Default zone, 'NTLM' or 'Kerberos'. Omitted = NTLM.
-          # Kerberos needs the HTTP/<host> SPNs on the application pool account (IISAPP) and an A record for the
-          # host, both managed outside the kit. See wiki/Configuration.md (Kerberos web applications).
-          # Authentication  = 'Kerberos'
+          Authentication  = 'Kerberos'
           ManagedPath     = @(
             @{
               Name        = 'Search'

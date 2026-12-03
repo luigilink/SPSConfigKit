@@ -298,7 +298,7 @@ authentication prompts or `401` errors with a ticket point to an SPN on the wron
 Office Online Server and the My Site host.
 
 **Going back to NTLM.** Set `Authentication = 'NTLM'` and apply the farm again: the Windows authentication of the
-Default zone is set back to NTLM. Omitting the key does not revert a zone that was set to Kerberos.
+Default zone is set back to NTLM. Removing the key has the same effect (NTLM is the default).
 
 ## Optional: the PDC and its reboots
 

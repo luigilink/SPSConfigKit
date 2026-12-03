@@ -1113,6 +1113,19 @@ try {
             )
           )
         }
+        # Optional Windows authentication method of the Default zone (#138): Authentication = 'NTLM' | 'Kerberos'.
+        # Omitted, the web application keeps the default (NTLM). The SPNs are managed outside the kit (AD team).
+        if ($spWebApp.Authentication) {
+          if ($spWebApp.Authentication -notin 'NTLM', 'Kerberos') {
+            throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: NTLM, Kerberos." -f $spWebApp.Name, $spWebApp.Authentication)
+          }
+          else{
+            $spWebAppAuthentication = $spWebApp.Authentication
+          }
+        }
+        else {
+          $spWebAppAuthentication = 'NTLM'
+        }
         # If Forms Based Authentication is enabled for the web application, configure it
         if ($spWebApp.FormsAuth) {
           SPWebAppAuthentication "APPLICATION_SpsWebApplicationFBA_$($spWebApp.Name)" {
@@ -1127,17 +1140,12 @@ try {
               }
               MSFT_SPWebAppAuthenticationMode {
                 AuthenticationMethod = 'WindowsAuthentication'
-                WindowsAuthMethod    = 'NTLM'
+                WindowsAuthMethod    = $spWebAppAuthentication
               }
             )
           }
         }
-        # Optional Windows authentication method of the Default zone (#138): Authentication = 'NTLM' | 'Kerberos'.
-        # Omitted, the web application keeps the default (NTLM). The SPNs are managed outside the kit (AD team).
-        if ($spWebApp.Authentication) {
-          if ($spWebApp.Authentication -notin 'NTLM', 'Kerberos') {
-            throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: NTLM, Kerberos." -f $spWebApp.Name, $spWebApp.Authentication)
-          }
+        else {
           SPWebAppAuthentication "APPLICATION_SpsWebApplicationAuthentication_$($spWebApp.Name)" {
             DependsOn            = "[SPWebApplication]APPLICATION_SpsWebApplication_$($spWebApp.Name)"
             PsDscRunAsCredential = $SETUP
@@ -1145,7 +1153,7 @@ try {
             Default              = @(
               MSFT_SPWebAppAuthenticationMode {
                 AuthenticationMethod = 'WindowsAuthentication'
-                WindowsAuthMethod    = $spWebApp.Authentication
+                WindowsAuthMethod    = $spWebAppAuthentication
               }
             )
           }

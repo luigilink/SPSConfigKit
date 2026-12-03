@@ -72,6 +72,7 @@ BeforeDiscovery {
     '[SPDesignerSettings]APPLICATION_SpsWebAppDesignerSettings_SharePoint'
     '[SPCacheAccounts]APPLICATION_SpsWebAppCacheAccounts_SharePoint'
     '[SPWebAppPolicy]APPLICATION_SpsWebAppPolicy_SharePoint'
+    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
     '[SPManagedPath]APPLICATION_SPSWebAppManagedPath_Search'
     '[SPContentDatabase]APPLICATION_SpsWebApp_DSPS_CONTENT_MySite'
     '[SPSite]APPLICATION_SpsWebAppSite_MySiteHost'
@@ -140,14 +141,13 @@ BeforeDiscovery {
     '[OfficeOnlineServerInstallLanguagePack]APPLICATION_OOSInstallLP', '[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU',
     '[PfxImport]APPLICATION_OOSCertificateImport', '[OfficeOnlineServerFarm]APPLICATION_CreateWACFarm'
   )
-  # Disabled in the shipped file (Workflow Manager, Edge allowlist, Kerberos authentication of the web application), not used by the shipped farm (secondary search nodes, OOS join): no node may contain them.
+  # Disabled in the shipped file (Workflow Manager, Edge allowlist), not used by the shipped farm (secondary search nodes, OOS join): no node may contain them.
   $absentEverywhere = @(
     '[File]APPLICATION_SpsWorkflowClientGetSources', '[MsiPackage]APPLICATION_SpsWorkflowClientInstall',
     '[Log]APPLICATION_SpsWorkflowClient_Completed', '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm',
     '[WaitForAll]PROCESS_SpsWaitForWorkflowClients', '[SPWorkflowService]APPLICATION_SpsWorkflowService',
     '[Log]APPLICATION_SpsWorkflow_Completed', '[Registry]SYSTEM_SPSAuthServerAllowList',
-    '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm',
-    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
+    '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm'
   )
   $roleGroups = @(
     @{ Group = 'master'; Allowed = @('APP1'); Ids = $master }
@@ -325,7 +325,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       }
       'mysite-databases'         = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*)#[ \t]*NumberOfDatabases[ \t]*=[ \t]*10[ \t]*$' '{G1}NumberOfDatabases = 0' }
       'no-encryption-certificate' = { param([string] $Text) Edit-Text $Text '(?m)^[ \t]*(CertificateFile|Thumbprint)[ \t]*=.*\r?\n' '' }
-      'webapp-auth-invalid'      = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*)#[ \t]*Authentication[ \t]*=[ \t]*'Kerberos'" "{G1}Authentication = 'Negotiate'" }
+      'webapp-auth-invalid'      = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'Kerberos'" "{G1}'Negotiate'" }
     }
 
     # The text of a node block of the psd1 ("@{ NodeName = '<name>' ... }" at the node indentation) is removed.
@@ -783,25 +783,45 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     }
   }
 
-  Context 'Kerberos web application (#138)' {
+  Context 'Authentication of the Default zone (#138)' {
     BeforeAll {
-      $folder = Invoke-SpsCompile -Name 'kerberos' -Transform {
+      $authResource = '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
+      $folder = Invoke-SpsCompile -Name 'auth-ntlm' -Transform {
         param([string] $Text)
-        Edit-Text $Text "(?m)^([ \t]*)#[ \t]*(?=Authentication[ \t]*=[ \t]*'Kerberos')" '{G1}'
+        Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'Kerberos'" "{G1}'NTLM'"
       }
-      $script:Krb = Read-SpsMof -Folder $folder
+      $script:AuthNtlm = Read-SpsMof -Folder $folder
+      $folder = Invoke-SpsCompile -Name 'auth-omitted' -Transform {
+        param([string] $Text)
+        Edit-Text $Text "(?m)^[ \t]*Authentication[ \t]*=[ \t]*'Kerberos'[ \t]*\r?\n" ''
+      }
+      $script:AuthOmitted = Read-SpsMof -Folder $folder
     }
 
-    It 'configures the Windows authentication of the Default zone with Kerberos after the web application is created' {
-      $auth = Get-SpsResource -Mof $script:Krb -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
+    It 'uses the Authentication of the shipped file (Kerberos) for the Default zone, after the web application' {
+      $auth = Get-SpsResource -Mof $script:Mof -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
       $auth | Should -Not -BeNullOrEmpty
       Get-MofValue -Block $auth.Text -Name 'WebAppUrl' | Should -Be 'https://sharepoint.contoso.com'
       $auth.DependsOn | Should -Contain '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint'
-      @(Get-SpsAuthenticationMode -MofText $script:Krb['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/Kerberos')
+      @(Get-SpsAuthenticationMode -MofText $script:Mof['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/Kerberos')
+    }
+
+    It 'uses NTLM when Authentication is NTLM' {
+      $auth = Get-SpsResource -Mof $script:AuthNtlm -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
+      @(Get-SpsAuthenticationMode -MofText $script:AuthNtlm['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/NTLM')
+    }
+
+    It 'falls back to NTLM when Authentication is omitted' {
+      $auth = Get-SpsResource -Mof $script:AuthOmitted -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
+      @(Get-SpsAuthenticationMode -MofText $script:AuthOmitted['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/NTLM')
+    }
+
+    It 'configures the authentication on the master only: <_>' -ForEach 'WFE1', 'SCH1', 'OOS1' {
+      $script:Mof[$_].Ids | Should -Not -Contain '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationAuthentication_SharePoint'
     }
 
     It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
-      $dangling = @(Get-DanglingDependsOn -Resource $script:Krb[$_].Resources)
+      $dangling = @(Get-DanglingDependsOn -Resource $script:AuthNtlm[$_].Resources) + @(Get-DanglingDependsOn -Resource $script:AuthOmitted[$_].Resources)
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
     }
   }

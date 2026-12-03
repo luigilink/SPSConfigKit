@@ -806,9 +806,9 @@ and is the canonical schema &mdash; treat the snippet above as a map.
 
 By default the web applications use NTLM. The optional key `Authentication = 'NTLM' | 'Kerberos'` of a
 `WebApplications` entry (`CfgAppSps.psd1`) sets the Windows authentication method of the **Default zone**: when it is
-set, `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`). When it is omitted (the shipped file has
-the line commented), nothing is configured and the web application keeps NTLM. Any other value stops the
-compilation. SharePoint configures IIS itself: the kit writes no IIS or `web.config` setting.
+set, `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`). When it is omitted, NTLM is applied. Any
+other value stops the compilation. The shipped file sets `Kerberos`; set `NTLM` or remove the key if the SPNs are not
+registered yet. SharePoint configures IIS itself: the kit writes no IIS or `web.config` setting.
 
 ```powershell
 # In the WebApplications entry of CfgAppSps.psd1

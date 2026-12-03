@@ -9,17 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Optional Kerberos authentication for the SharePoint web applications (#138)
   - New optional key `Authentication = 'NTLM' | 'Kerberos'` on each entry of `NonNodeData.SharePoint.WebApplications`
-    in `CfgAppSps.psd1`. When set, `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`) for the
-    Default zone; any other value fails the compilation. When omitted (the shipped file has it commented as a sample)
-    nothing is configured, so an existing farm compiles the same MOF. SharePoint configures IIS itself: the kit
-    writes no IIS or `web.config` setting.
+    in `CfgAppSps.psd1`. `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`) for the Default zone,
+    `NTLM` when it is omitted; any other value fails the compilation. The shipped file sets `Kerberos`. SharePoint
+    configures IIS itself: the kit writes no IIS or `web.config` setting.
   - The SPNs (`HTTP/<host>` and `HTTP/<host>.<DomainName>` on the application pool account) and the A record of the
     host name (a CNAME does not work with Kerberos) are prerequisites managed outside the kit (AD team); the kit
     neither creates nor checks them.
   - New wiki section "Kerberos web applications" (`Configuration`) and a validation procedure in `Usage`
     (`setspn -L`, `setspn -X`, `klist`, browser test, going back to NTLM). The default zone only.
-  - `tests/CfgAppSps.Compile.Tests.ps1` checks the Kerberos variant and the invalid value, and that the shipped
-    defaults create no such resource; `tests/ConfigData.Tests.ps1` checks the value. Only validated by compilation
+  - `tests/CfgAppSps.Compile.Tests.ps1` checks the shipped Kerberos value, the `NTLM` and omitted variants and the
+    invalid value; `tests/ConfigData.Tests.ps1` checks the value. Only validated by compilation
     and static checks, not on a real farm.
 
 ## [1.11.0] - 2026-12-03

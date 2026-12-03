@@ -812,6 +812,18 @@ Use them to see how the loader, the certificate import pattern, and the
 manifest-driven approach work end-to-end &mdash; then **replace them with
 your organisation's production AD, pull-server, and SQL provisioning**.
 
+### `CfgAppPdc.psd1`: `NonNodeData.ADS.PendingReboot` (optional)
+
+Sets which reboot sources the `PendingReboot` resource of the PDC ignores. When the block (or a key) is absent,
+the default shown applies. Component-Based Servicing and a pending computer rename are always honoured, and
+`ADDomain` already requests the post-promotion reboot itself. See
+[Usage](Usage#optional-the-pdc-and-its-reboots) to find which source asked for a reboot.
+
+| Key                     | Default  | Meaning                                                                                                                         |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SkipPendingFileRename` | `$true`  | `$true`: `PendingFileRenameOperations` entries (for example EdgeUpdate cleanup, #88) do not count as a pending reboot.         |
+| `SkipWindowsUpdate`     | `$false` | `$true`: the Windows Update reboot marker does not count, for a PDC patched by the platform (Azure automatic patching).        |
+
 ## `scripts/init/Initialize-SoftwarePackages.psd1`
 
 The manifest read by `Initialize-SoftwarePackages.ps1`. It describes the

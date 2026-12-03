@@ -5,6 +5,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Make the reboot handling of the PDC easier to tune and to diagnose (#101)
+  - `CfgAppPdc.psd1` has a new optional block `NonNodeData.ADS.PendingReboot` (`SkipPendingFileRename`,
+    `SkipWindowsUpdate`) that sets which reboot sources the `PendingReboot` resource
+    `RebootOnSignalFromCreateADForest` ignores. The defaults keep the previous behaviour
+    (`PendingFileRenameOperations` ignored, Windows Update honoured), so an existing `.psd1` compiles the same MOF.
+    `SkipWindowsUpdate = $true` is for a PDC patched by the platform (Azure automatic patching).
+  - `wiki/Usage.md` documents the first-run reboot of the PDC (manual with the default LCM), how to check that the compiled MOF is current,
+    and how to find which reboot source triggered before restarting; `wiki/Configuration.md` documents the block.
+  - `tests/CfgAppPdc.Compile.Tests.ps1` checks the generated `PendingReboot` settings: set, block omitted, each key omitted.
+
 ### Added
 
 - Update path for the SharePoint Workflow Manager Client MSI (#116)
@@ -20,6 +32,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `tests/CfgAppSps.Compile.Tests.ps1` and `tests/CfgAppSwm.Compile.Tests.ps1` check the uninstall resources and their
     order, and two invalid entries.
 
+- Add Pester tests for the scripts of `scripts/init` in the CI (#146)
+  - New `tests/InitScripts.Tests.ps1`, run on any platform: the five scripts parse, carry their help, keep their
+    parameters and their elevation requirement; the manifests load and declare the keys their script reads; every
+    `Import-DscResource` module version of the `Cfg*.ps1` scripts must be installed at the same version by
+    `Initialize-DscNode.psd1` (and no module of the manifest is unused); the certificate, the share and the data drive of
+    the manifests agree with `Initialize-DscEncryption.ps1` and the shipped `Cfg*.psd1`;
+    `Initialize-SoftwarePackages.psd1` is complete and downloads the files the shipped configurations expect;
+    `Invoke-SPSDownload` is checked with the transfers mocked (BITS, then `Invoke-WebRequest` as a fallback).
+  - New `tests/InitScripts.Windows.Tests.ps1`, run on an elevated Windows PowerShell 5.1 session (the CI runner, where it
+    cannot be skipped silently): `Initialize-DscEncryption.ps1` creates the certificate, exports the `.cer` / `.pfx` and
+    patches a throw-away copy of the `Cfg*.psd1` (first run, reuse, `-NoPatch`, `-Force`); the other scripts are run up to
+    their first checks (missing manifest or configuration, nothing to do, unknown disk with `-WhatIf`).
+
 - Add Pester tests for the compliance dashboard `scripts/dashboard/SPSDscDashboard.ps1` in the CI (#147)
   - New `tests/SPSDscDashboard.Tests.ps1`, run by the `test` and `test-ps51` jobs and on any platform: it loads the
     functions of the script from its syntax tree (the script runs its action when executed) and checks the
@@ -29,6 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     keys the script reads, and the script itself on `samples/mock-data.json` (HTML file as UTF-8 with BOM, settings
     validation and error messages, `Install -WhatIf` and `Uninstall` on the elevated CI runner).
 
+- Include an offline HTML version of the wiki in the release archive (#139)
+  - The release workflow now converts `wiki/*.md` to standalone HTML with `pandoc` and ships the result in
+    `scripts/docs/` inside `SPSConfigKit-<tag>.zip`, so the documentation matching the version can be read on a
+    machine without Internet access (typical for SharePoint farms). Open `scripts/docs/index.html`.
+  - The pages inline their CSS and use no CDN, JavaScript or web font. The wiki links are rewritten to the HTML files,
+    `Home` becomes `index.html`, and `_Sidebar.md` becomes the navigation menu of every page.
+  - `.github/scripts/build-offline-docs.sh` builds the pages and `.github/scripts/check-offline-docs.py` fails on a
+    missing page, a broken internal link or anchor, or a resource that needs the network. The release workflow runs
+    both, and the new `SPSConfigKit CI Docs` workflow runs them on pull requests that change `wiki/`.
+  - New `scripts/README.md` points to `docs/index.html`.
 - Check that `CfgAppSps` refuses an invalid configuration in the CI, last step (#141)
   - `tests/CfgAppSps.Compile.Tests.ps1` now compiles seventeen invalid variants of the shipped `CfgAppSps.psd1` and
     checks that each one stops with a message naming the offending setting and leaves no node MOF: unknown SQL

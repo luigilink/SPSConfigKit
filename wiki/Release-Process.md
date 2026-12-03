@@ -131,6 +131,7 @@ package. The same convention is used by the other luigilink projects.
 | `tests/Invoke-ConfigDataTest.ps1` + `tests/ConfigData.Tests.ps1` | Structural validation of a `Cfg*.psd1` against `Secrets.psd1` (driver + parameterised suite). |
 | `tests/Invoke-MofEncryptionTest.ps1` + `tests/MofEncryption.Tests.ps1` | Fails when a compiled MOF carries a clear-text credential (driver + parameterised suite). |
 | `tests/CfgAppSps.Tests.ps1`, `tests/EdgeAuthAllowlist.Tests.ps1`, `tests/SearchTopology.Tests.ps1` | Static / behavioural regression guards on `scripts/sps/CfgAppSps.ps1`. They take no parameter. |
+| `tests/InitScripts.Tests.ps1`, `tests/InitScripts.Windows.Tests.ps1` | Tests of the scripts of `scripts/init` and of their manifests (see below). The first runs on any platform, the second only on an elevated Windows PowerShell 5.1 session. |
 | `tests/SPSDscDashboard.Tests.ps1` | Tests of `scripts/dashboard/SPSDscDashboard.ps1`, the compliance dashboard (see below). Takes no parameter and runs on any platform. |
 | `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1`, `tests/CfgAppPull.Compile.Tests.ps1`, `tests/CfgAppPdc.Compile.Tests.ps1`, `tests/CfgAppSps.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1`, `scripts/swm/CfgAppSwm.ps1`, `scripts/pull/CfgAppPull.ps1`, `scripts/pdc/CfgAppPdc.ps1` and `scripts/sps/CfgAppSps.ps1`, then check the generated MOF (see below). |
 | `tests/CompileTestHelpers.ps1` | Helpers shared by the `*.Compile.Tests.ps1` suites (throw-away certificates, dummy secrets, patched `.psd1`, in-process compilation, MOF parser). Not a test. |
@@ -179,6 +180,74 @@ PSScriptAnalyzer is not part of the workflow yet.
 > yourself before compiling (see [Configuration](Configuration)). The SharePoint
 > configuration has its own compilation test, which compiles the shipped file
 > as it is, placeholder product key included (see `CfgAppSps` below).
+
+### The init script tests
+
+The scripts of `scripts/init` need administrator rights and change disks,
+domain membership, certificates and downloads, so they are tested in two
+suites: what is safe everywhere, and what can run for real on the CI runner.
+
+**`tests/InitScripts.Tests.ps1`** (every platform; the `test` and `test-ps51`
+jobs, and a workstation):
+
+- each of the five scripts parses, has a synopsis and an example, keeps the
+  parameters that the wiki documents, and keeps `#Requires -RunAsAdministrator`
+  (except `Initialize-DscEncryption.ps1`, whose elevation is not asserted);
+- each manifest (`Initialize-DscNode.psd1`, `Initialize-SoftwarePackages.psd1`,
+  `Add-DscNodeToDomain.psd1`) loads and declares every key its script reads,
+  and is read in full (a key that the script ignores fails, except `Drives` of
+  `Initialize-DscNode.psd1`, which documents the data drive);
+- **module versions**: every `Import-DscResource -ModuleName X -ModuleVersion Y`
+  of the scripts must be installed by `Initialize-DscNode.psd1` at that exact
+  version, and a module listed there that no script imports is reported as
+  stale. This is the test behind the reminder "keep in sync with
+  `Initialize-DscNode.psd1`" of the compilation job: bump a module in a `Cfg*.ps1`
+  without bumping the manifest, and the pull request fails;
+- **shared defaults**: the certificate described by `Initialize-DscNode.psd1`
+  (share, `.cer` name, subject, `.pfx` named like the `.cer`) is the one that
+  `Initialize-DscEncryption.ps1` produces by default; the share and the data
+  drive are the ones of every shipped `Cfg*.psd1`; `Add-DscNodeToDomain.psd1`
+  joins the domain and uses the DNS server of `CfgAppPdc.psd1`, with an account
+  that exists in `Secrets.sample.psd1`;
+- **packages to download**: every entry of `Initialize-SoftwarePackages.psd1` is
+  complete (HTTPS URL, relative path, `Extract` only for disk images), the
+  repository is the folder behind the share (`<data drive>\<share name>`), and
+  the files and folders that the shipped configurations expect are downloaded:
+  the SharePoint cumulative update, the Office Online Server update, the
+  Workflow Manager installers and Service Fabric, the SQL Maintenance
+  Solution script and one extracted disk image per SharePoint language pack;
+- `Invoke-SPSDownload` with the transfers mocked: BITS when it works (and
+  `Invoke-WebRequest` is not called), and when BITS fails a warning, the partial
+  `.tmp` file removed and the `Invoke-WebRequest -UseBasicParsing` fallback.
+
+**`tests/InitScripts.Windows.Tests.ps1`** (elevated Windows PowerShell 5.1,
+tagged `Windows`; skipped elsewhere, but **failing** on GitHub Actions when
+Windows PowerShell 5.1 is not elevated, so that a change of runner cannot skip it
+silently):
+
+- `Initialize-DscEncryption.ps1` is run for real in a throw-away copy of the
+  scripts folder (the script patches every `Cfg*.psd1` next to its own folder,
+  so the shipped files are never touched, which the test checks by hash). The
+  certificate has a unique subject and is removed from `Cert:\LocalMachine\My`
+  at the end, with its private key, including the key of the certificate that
+  `-Force` rotated out (the script removes that certificate without its key, so
+  the test records every key file it sees and deletes them even when a test
+  fails). First run: one certificate with its private key and the
+  document-encryption usage, a `.cer` and a `.pfx` of the same key pair, the
+  wildcard `*` block of each copy patched (`PSDscAllowPlainTextPassword = $false`,
+  `CertificateFile`, `Thumbprint`), the nodes kept and a `.bak` of each original.
+  Second run: the certificate is reused and nothing changes. `-NoPatch` leaves
+  the files alone, `-Force` without `-PfxPassword` is refused before touching the
+  certificate, and `-Force` with `-PfxPassword` rotates the certificate and
+  refreshes the thumbprint;
+- the other scripts are only run up to their first checks, which stop before
+  anything is changed: `Initialize-DscDisks.ps1` refuses a missing configuration,
+  leaves the storage alone when `ManageDisks` is `$false` or when only the OS disk
+  is declared, and reports a disk that does not exist (with `-WhatIf`);
+  `Add-DscNodeToDomain.ps1`, `Initialize-DscNode.ps1` and
+  `Initialize-SoftwarePackages.ps1` refuse a missing manifest, and the first one a
+  manifest without a domain name. The real disk, domain, Chocolatey, module and
+  download steps are not tested.
 
 ### The dashboard tests
 

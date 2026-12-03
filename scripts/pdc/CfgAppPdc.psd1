@@ -39,6 +39,16 @@
       DomainName        = 'contoso.com'
       DomainNetBIOSName = 'CONTOSO'
       DnsServerAddress  = '10.1.1.4'
+      # Optional. Reboot sources the PendingReboot resource (a safety net after the
+      # promotion: ADDomain already requests that reboot itself) ignores. Shown with
+      # the defaults used when this block is absent. Component-Based Servicing and
+      # a pending computer rename are always honoured.
+      PendingReboot     = @{
+        # $true: PendingFileRenameOperations entries (EdgeUpdate cleanup, #88) do not count.
+        SkipPendingFileRename = $true
+        # $true: the Windows Update reboot marker does not count (platform patching).
+        SkipWindowsUpdate     = $false
+      }
     }
     # DNS A records the domain controller publishes in the domain zone so the
     # SharePoint web-application and Office Online host names resolve (farm

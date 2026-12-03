@@ -8,6 +8,9 @@
 # Only the .sample template is tracked.
 scripts/pull/CfgLcmPull.DomainDefaults.psd1
 
+# Ignore the offline HTML documentation, generated from wiki/ by the release workflow.
+scripts/docs/
+
 # Ignore the real service-account secrets (holds farm passwords).
 # Only the .sample template is tracked.
 scripts/Secrets.psd1

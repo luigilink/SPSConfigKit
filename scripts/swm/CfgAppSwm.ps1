@@ -221,6 +221,22 @@ try {
     New-Item -Path $mofOutputPath -ItemType Directory | Out-Null
   }
 
+  # String-only join for paths of the target node: Join-Path throws when the drive of the path
+  # does not exist on the machine that compiles the MOF (a workstation or a build agent).
+  function Join-NodePath {
+    param
+    (
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $Path,
+
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $ChildPath
+    )
+    return ('{0}\{1}' -f $Path.TrimEnd('\', '/'), $ChildPath.TrimStart('\', '/'))
+  }
+
   function Get-CertThumbprint() {
     param
     (
@@ -373,9 +389,9 @@ try {
         Ensure    = 'Present'
       }
 
-      $swmDestination = Join-Path (Join-Path $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages') 'SWM'
+      $swmDestination = Join-NodePath (Join-NodePath $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages') 'SWM'
       File MIDDLEWARE_SWMGetSources {
-        SourcePath      = (Join-Path $ConfigurationData.NonNodeData.SourcePath 'SWM')
+        SourcePath      = (Join-NodePath $ConfigurationData.NonNodeData.SourcePath 'SWM')
         DestinationPath = $swmDestination
         Ensure          = 'Present'
         Recurse         = $true
@@ -390,9 +406,9 @@ try {
       }
 
       # Order required by the installers: Service Fabric, then the Client, then SPWFM.
-      $swmBin = Join-Path $swmDestination 'BIN'
-      $swmLogs = Join-Path $ConfigurationData.NonNodeData.Drives.Logs $ConfigurationData.NonNodeData.SWM.LogFolder
-      $serviceFabricSetup = Join-Path $swmBin $ConfigurationData.NonNodeData.SWM.ServiceFabric.FileName
+      $swmBin = Join-NodePath $swmDestination 'BIN'
+      $swmLogs = Join-NodePath $ConfigurationData.NonNodeData.Drives.Logs $ConfigurationData.NonNodeData.SWM.LogFolder
+      $serviceFabricSetup = Join-NodePath $swmBin $ConfigurationData.NonNodeData.SWM.ServiceFabric.FileName
       $serviceFabricMinVersion = $ConfigurationData.NonNodeData.SWM.ServiceFabric.MinimumVersion
 
       File MIDDLEWARE_SWMLogFolder {
@@ -426,17 +442,17 @@ try {
       MsiPackage MIDDLEWARE_SWMInstallClient {
         DependsOn = '[Script]MIDDLEWARE_SWMInstallServiceFabric', '[File]MIDDLEWARE_SWMLogFolder'
         Ensure    = 'Present'
-        Path      = (Join-Path $swmBin $ConfigurationData.NonNodeData.SWM.WorkflowClient.FileName)
+        Path      = (Join-NodePath $swmBin $ConfigurationData.NonNodeData.SWM.WorkflowClient.FileName)
         ProductId = $ConfigurationData.NonNodeData.SWM.WorkflowClient.ProductId
-        LogPath   = (Join-Path $swmLogs 'SWMClientInstall.log')
+        LogPath   = (Join-NodePath $swmLogs 'SWMClientInstall.log')
       }
 
       MsiPackage MIDDLEWARE_SWMInstallServer {
         DependsOn = '[MsiPackage]MIDDLEWARE_SWMInstallClient'
         Ensure    = 'Present'
-        Path      = (Join-Path $swmBin $ConfigurationData.NonNodeData.SWM.WorkflowServer.FileName)
+        Path      = (Join-NodePath $swmBin $ConfigurationData.NonNodeData.SWM.WorkflowServer.FileName)
         ProductId = $ConfigurationData.NonNodeData.SWM.WorkflowServer.ProductId
-        LogPath   = (Join-Path $swmLogs 'SWMServerInstall.log')
+        LogPath   = (Join-NodePath $swmLogs 'SWMServerInstall.log')
       }
 
       $swmSqlAlias = $ConfigurationData.NonNodeData.SQLAlias | Where-Object { $_.Name -eq 'WORKFLOW' } | Select-Object -First 1

@@ -5,6 +5,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Compile the `Cfg*.ps1` configurations on a machine that does not have the drives of the target node (#132)
+  - `CfgAppSql`, `CfgAppSwm`, `CfgAppPull` and `CfgAppSps` built the paths of the target node (`<Data drive>\SoftwarePackages`,
+    log folders, installer paths, generated SQL files, share folder) with `Join-Path`, which throws
+    `Cannot find drive` when the drive letter of the `NonNodeData.Disks` does not exist where the MOF is compiled
+    (a workstation or a build agent without `F:` / `G:`). These paths are only strings written into the MOF: they are
+    now built by a small string-only `Join-NodePath` function, and the generated MOF is unchanged.
+  - The compilation tests keep the shipped drive letters (only the pull server test still uses the system drive, because
+    it reads the certificate from the Data drive while compiling) and now check that data paths are on `F:` and log
+    paths on `G:`.
+
 ### Added
 
 - Check that `CfgAppSps` refuses an invalid configuration in the CI, last step (#141)

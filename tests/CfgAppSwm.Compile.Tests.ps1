@@ -123,6 +123,15 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
     }
 
+    It 'builds the node paths from the shipped drive letters: sources and installers on F:, logs on G:' {
+      $block = { param($Id) ($script:Resources | Where-Object { $_.Id -eq $Id }).Text }
+      Get-MofValue -Block (& $block '[File]MIDDLEWARE_SWMGetSources') -Name 'DestinationPath' | Should -Be 'F:\SoftwarePackages\SWM'
+      Get-MofValue -Block (& $block '[File]MIDDLEWARE_SWMLogFolder') -Name 'DestinationPath' | Should -Be 'G:\LOGS\SWM'
+      $client = & $block '[MsiPackage]MIDDLEWARE_SWMInstallClient'
+      Get-MofValue -Block $client -Name 'Path' | Should -Be 'F:\SoftwarePackages\SWM\BIN\sharepointworkflowmanagerclient_x64.msi'
+      Get-MofValue -Block $client -Name 'LogPath' | Should -Be 'G:\LOGS\SWM\SWMClientInstall.log'
+    }
+
     It 'binds the SSL certificate thumbprint in the import and in the Workflow Manager binding' {
       $thumbprint = $script:Env.Thumbprint['SharePointWorkflow']
       $thumbprint | Should -Match '^[0-9A-F]{40}$'

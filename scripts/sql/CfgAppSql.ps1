@@ -157,6 +157,22 @@ try {
     New-Item -Path $mofOutputPath -ItemType Directory | Out-Null
   }
 
+  # String-only join for paths of the target node: Join-Path throws when the drive of the path
+  # does not exist on the machine that compiles the MOF (a workstation or a build agent).
+  function Join-NodePath {
+    param
+    (
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $Path,
+
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $ChildPath
+    )
+    return ('{0}\{1}' -f $Path.TrimEnd('\', '/'), $ChildPath.TrimStart('\', '/'))
+  }
+
   function Get-CertThumbprint() {
     param
     (
@@ -698,11 +714,11 @@ WHERE s.[name] IN (SELECT ScheduleName FROM @Wanted);
           $maintConfig.SourcePath
         }
         else {
-          Join-Path $sqlDestinationPath $maintScriptName
+          Join-NodePath $sqlDestinationPath $maintScriptName
         }
         # Test script (generated on the node): returns a row when the solution is NOT yet
         # installed, so SqlScript runs Set; returns nothing once CommandExecute exists.
-        $maintTestFilePath = Join-Path $sqlDestinationPath 'Test-MaintenanceSolutionInstalled.sql'
+        $maintTestFilePath = Join-NodePath $sqlDestinationPath 'Test-MaintenanceSolutionInstalled.sql'
         $maintTestQuery = @"
 USE [$maintDatabase];
 IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE [name] = N'CommandExecute' AND [type] = N'P')
@@ -734,9 +750,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE [name] = N'CommandExecute' AND [t
         $maintSchedules = @($maintConfig.Schedules | Where-Object { $_ })
         if ($maintSchedules.Count -gt 0) {
           $scheduleScripts = New-SqlMaintenanceScheduleScript -Schedule $maintSchedules
-          $scheduleTestPath = Join-Path $sqlDestinationPath 'Test-MaintenanceSchedules.sql'
-          $scheduleSetPath = Join-Path $sqlDestinationPath 'Set-MaintenanceSchedules.sql'
-          $scheduleGetPath = Join-Path $sqlDestinationPath 'Get-MaintenanceSchedules.sql'
+          $scheduleTestPath = Join-NodePath $sqlDestinationPath 'Test-MaintenanceSchedules.sql'
+          $scheduleSetPath = Join-NodePath $sqlDestinationPath 'Set-MaintenanceSchedules.sql'
+          $scheduleGetPath = Join-NodePath $sqlDestinationPath 'Get-MaintenanceSchedules.sql'
           File MIDDLEWARE_SqlMaintenanceSchedulesTestScript {
             DestinationPath = $scheduleTestPath
             Contents        = $scheduleScripts.Test

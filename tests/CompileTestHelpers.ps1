@@ -152,13 +152,16 @@ function Remove-CompileTestEnvironment {
 
 # Builds a patched copy of a shipped Cfg*.psd1 and returns its path. -Transform receives the
 # patched text (plus -TransformArgument, splatted by name) and returns the text to write.
+# The shipped data and log drive letters are kept unless -SystemDriveLetters is given (only for a
+# script that reads files from the node drives while compiling).
 function New-CompileConfigFile {
   param(
     [Parameter(Mandatory = $true)] $Environment,
     [Parameter(Mandatory = $true)] [string] $ConfigPath,
     [Parameter(Mandatory = $true)] [string] $Name,
     [scriptblock] $Transform,
-    [hashtable] $TransformArgument = @{}
+    [hashtable] $TransformArgument = @{},
+    [switch] $SystemDriveLetters
   )
   $text = (Get-Content -LiteralPath $ConfigPath -Raw) -replace "`r`n", "`n"
   $cerLiteral = $Environment.DscCerPath.Replace("'", "''")
@@ -170,8 +173,7 @@ function New-CompileConfigFile {
   $text = Edit-Text $text '(?m)^([ \t]*)PSDscAllowPlainTextPassword[ \t]*=[ \t]*\$(True|False)[ \t]*$' (
     "{G1}PSDscAllowPlainTextPassword = `$false`r`n{G1}CertificateFile = '$cerLiteral'`r`n{G1}Thumbprint = '$($Environment.DscThumbprint)'")
   $text = Edit-Text $text "(?m)^([ \t]*SourcePath[ \t]*=[ \t]*)'\\\\PULL\\Softwarepackages'" "{G1}'$shareLiteral'"
-  # Join-Path throws on a missing drive (no F:/G: on the runner).
-  $text = Edit-Text $text "Letter = '[FG]'" "Letter = '$systemDriveLetter'"
+  if ($SystemDriveLetters) { $text = Edit-Text $text "Letter = '[FG]'" "Letter = '$systemDriveLetter'" }
   if ($Transform) { $text = & $Transform -Text $text @TransformArgument }
 
   $path = Join-Path $Environment.Work ($Name + '.psd1')

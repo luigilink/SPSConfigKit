@@ -158,6 +158,22 @@ try {
     New-Item -Path $mofOutputPath -ItemType Directory | Out-Null
   }
 
+  # String-only join for paths of the target node: Join-Path throws when the drive of the path
+  # does not exist on the machine that compiles the MOF (a workstation or a build agent).
+  function Join-NodePath {
+    param
+    (
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $Path,
+
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $ChildPath
+    )
+    return ('{0}\{1}' -f $Path.TrimEnd('\', '/'), $ChildPath.TrimStart('\', '/'))
+  }
+
   function Get-CertThumbprint() {
     param
     (
@@ -194,11 +210,11 @@ try {
       level without forking the configuration script.
 
       Resolution rules (all overrides are optional):
-        Source           = $ProductConfig.SourcePath       ?? Join-Path $SourceRoot      $DefaultSubFolder
-        Destination      = $ProductConfig.DestinationPath  ?? Join-Path $DestinationRoot $DefaultSubFolder
-        Binaries         = Join-Path $Destination ($ProductConfig.Subfolders.Binaries         ?? 'BIN')
-        LanguagePack     = Join-Path $Destination ($ProductConfig.Subfolders.LanguagePack     ?? 'LP')
-        CumulativeUpdate = Join-Path $Destination ($ProductConfig.Subfolders.CumulativeUpdate ?? 'CU')
+        Source           = $ProductConfig.SourcePath       ?? Join-NodePath $SourceRoot      $DefaultSubFolder
+        Destination      = $ProductConfig.DestinationPath  ?? Join-NodePath $DestinationRoot $DefaultSubFolder
+        Binaries         = Join-NodePath $Destination ($ProductConfig.Subfolders.Binaries         ?? 'BIN')
+        LanguagePack     = Join-NodePath $Destination ($ProductConfig.Subfolders.LanguagePack     ?? 'LP')
+        CumulativeUpdate = Join-NodePath $Destination ($ProductConfig.Subfolders.CumulativeUpdate ?? 'CU')
     #>
     param
     (
@@ -207,8 +223,8 @@ try {
       [parameter(Mandatory = $true)] [System.String] $DestinationRoot,
       [parameter(Mandatory = $true)] [System.String] $DefaultSubFolder
     )
-    $source = if ($ProductConfig.SourcePath) { $ProductConfig.SourcePath } else { Join-Path $SourceRoot $DefaultSubFolder }
-    $dest = if ($ProductConfig.DestinationPath) { $ProductConfig.DestinationPath } else { Join-Path $DestinationRoot $DefaultSubFolder }
+    $source = if ($ProductConfig.SourcePath) { $ProductConfig.SourcePath } else { Join-NodePath $SourceRoot $DefaultSubFolder }
+    $dest = if ($ProductConfig.DestinationPath) { $ProductConfig.DestinationPath } else { Join-NodePath $DestinationRoot $DefaultSubFolder }
     $subs = if ($ProductConfig.Subfolders) { $ProductConfig.Subfolders } else { @{} }
     $binSub = if ($subs.Binaries) { $subs.Binaries } else { 'BIN' }
     $lpSub = if ($subs.LanguagePack) { $subs.LanguagePack } else { 'LP' }
@@ -216,9 +232,9 @@ try {
     return @{
       Source           = $source
       Destination      = $dest
-      Binaries         = (Join-Path $dest $binSub)
-      LanguagePack     = (Join-Path $dest $lpSub)
-      CumulativeUpdate = (Join-Path $dest $cuSub)
+      Binaries         = (Join-NodePath $dest $binSub)
+      LanguagePack     = (Join-NodePath $dest $lpSub)
+      CumulativeUpdate = (Join-NodePath $dest $cuSub)
     }
   }
 
@@ -480,7 +496,7 @@ try {
       $spPaths = Resolve-ProductPaths `
         -ProductConfig    $ConfigurationData.NonNodeData.SharePoint `
         -SourceRoot       $ConfigurationData.NonNodeData.SourcePath `
-        -DestinationRoot  (Join-Path $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages') `
+        -DestinationRoot  (Join-NodePath $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages') `
         -DefaultSubFolder 'SPS'
       #Copy the SharePoint installation files from the Azure File Share
       File APPLICATION_SpsGetSources {
@@ -517,7 +533,7 @@ try {
         DependsOn        = '[File]APPLICATION_SpsGetSources'
         Ensure           = 'Present'
         IsSingleInstance = 'Yes'
-        InstallerPath    = (Join-Path $spPaths.Binaries 'prerequisiteinstaller.exe')
+        InstallerPath    = (Join-NodePath $spPaths.Binaries 'prerequisiteinstaller.exe')
         OnlineMode       = $True
       }
 
@@ -592,7 +608,7 @@ try {
           SPInstallLanguagePack $lpResourceName {
             DependsOn = $previousLangPackResource
             Ensure    = 'Present'
-            BinaryDir = (Join-Path $spPaths.LanguagePack $spLanguagePack)
+            BinaryDir = (Join-NodePath $spPaths.LanguagePack $spLanguagePack)
           }
           # Log the progress of the installation of each Language Pack
           Log "APPLICATION_SpsInstallLanguagePack_${lpToken}_Completed" {
@@ -626,7 +642,7 @@ try {
         $spCuValue
       }
       else {
-        Join-Path $spPaths.CumulativeUpdate $spCuValue
+        Join-NodePath $spPaths.CumulativeUpdate $spCuValue
       }
       SPProductUpdate 'APPLICATION_SpsCumulativeUpdateUberInstallation' {
         DependsOn            = $cuDependsOn
@@ -643,8 +659,8 @@ try {
       }
 
       if ($hasWorkflow) {
-        $wfClientSource = Join-Path (Join-Path $ConfigurationData.NonNodeData.SourcePath 'SWM\BIN') $swmWorkflow.ClientFileName
-        $wfClientDestination = Join-Path (Join-Path $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages\SWM\BIN') $swmWorkflow.ClientFileName
+        $wfClientSource = Join-NodePath (Join-NodePath $ConfigurationData.NonNodeData.SourcePath 'SWM\BIN') $swmWorkflow.ClientFileName
+        $wfClientDestination = Join-NodePath (Join-NodePath $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages\SWM\BIN') $swmWorkflow.ClientFileName
         File APPLICATION_SpsWorkflowClientGetSources {
           SourcePath      = $wfClientSource
           DestinationPath = $wfClientDestination
@@ -1706,7 +1722,7 @@ try {
       $oosPaths = Resolve-ProductPaths `
         -ProductConfig    $ConfigurationData.NonNodeData.OOS `
         -SourceRoot       $ConfigurationData.NonNodeData.SourcePath `
-        -DestinationRoot  (Join-Path $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages') `
+        -DestinationRoot  (Join-NodePath $ConfigurationData.NonNodeData.Drives.Data 'SoftwarePackages') `
         -DefaultSubFolder 'OOS'
       #Install Office Online Server Prerequisites
       $requiredFeatures = @(
@@ -1784,13 +1800,13 @@ try {
       }
       #Install Office Online Server
       OfficeOnlineServerInstall APPLICATION_OOSInstallBinaries {
-        Path      = (Join-Path $oosPaths.Binaries 'setup.exe')
+        Path      = (Join-NodePath $oosPaths.Binaries 'setup.exe')
         DependsOn = $prereqDependencies, '[File]APPLICATION_OOSGetSources'
         Ensure    = 'Present'
       }
       #Install Office Online Server Language Pack fr-FR
       OfficeOnlineServerInstallLanguagePack APPLICATION_OOSInstallLP {
-        BinaryDir = (Join-Path $oosPaths.LanguagePack 'Fr-fr')
+        BinaryDir = (Join-NodePath $oosPaths.LanguagePack 'Fr-fr')
         Language  = 'fr-fr'
         DependsOn = $prereqDependencies, '[File]APPLICATION_OOSGetSources', '[OfficeOnlineServerInstall]APPLICATION_OOSInstallBinaries'
         Ensure    = 'Present'
@@ -1805,7 +1821,7 @@ try {
           $oosCuValue
         }
         else {
-          Join-Path $oosPaths.CumulativeUpdate $oosCuValue
+          Join-NodePath $oosPaths.CumulativeUpdate $oosCuValue
         }
         OfficeOnlineServerProductUpdate APPLICATION_OOSInstallCU {
           Ensure               = 'Present'

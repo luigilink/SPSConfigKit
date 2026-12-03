@@ -403,7 +403,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       foreach ($component in 'Admin', 'Crawler', 'ContentProcessing', 'AnalyticsProcessing', 'QueryProcessing', 'IndexPartition') {
         $topology.Text | Should -Match ($component + '\s*=\s*\{\s*"SCH1"\s*\}') -Because "$component must be placed on SCH1 only"
       }
-      (Get-DecodedBlock -Resource $resources -Id '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo').Contains('FirstPartitionDirectory = "' + $env:SystemDrive + '\OfficeServer\Index"') | Should -BeTrue
+      (Get-DecodedBlock -Resource $resources -Id '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo').Contains('FirstPartitionDirectory = "F:\OfficeServer\Index"') | Should -BeTrue
       ($resources | Where-Object { $_.Id -eq '[SPSearchServiceApp]APPLICATION_SpsSvcAppSearchServiceApp' }).DependsOn | Should -Contain '[Log]APPLICATION_SPSNoMaster_Completed'
       foreach ($id in '[SPSearchContentSource]APPLICATION_SpsSvcSearchContentSourceSPSites', '[SPSearchContentSource]APPLICATION_SpsSvcSearchContentSourceProfile') {
         ($resources | Where-Object { $_.Id -eq $id }).DependsOn | Should -Contain '[SPSearchTopology]APPLICATION_SpsSvcSearchTopo'
@@ -586,7 +586,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'installs the Workflow Manager client from the share on every SharePoint node: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
       $file = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[File]APPLICATION_SpsWorkflowClientGetSources'
       Get-MofValue -Block $file.Text -Name 'SourcePath' | Should -Be ($script:Env.Share + '\SWM\BIN\sharepointworkflowmanagerclient_x64.msi')
-      Get-MofValue -Block $file.Text -Name 'DestinationPath' | Should -Be ($env:SystemDrive + '\SoftwarePackages\SWM\BIN\sharepointworkflowmanagerclient_x64.msi')
+      Get-MofValue -Block $file.Text -Name 'DestinationPath' | Should -Be 'F:\SoftwarePackages\SWM\BIN\sharepointworkflowmanagerclient_x64.msi'
       Get-MofValue -Block $file.Text -Name 'Ensure' | Should -Be 'Present'
       $msi = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
       Get-MofValue -Block $msi.Text -Name 'Path' | Should -Be (Get-MofValue -Block $file.Text -Name 'DestinationPath') -Because 'the MSI must be installed from the file that was copied'

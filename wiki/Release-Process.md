@@ -177,10 +177,14 @@ and never read `scripts/Secrets.psd1`. For the duration of the run each one
   `scripts/Secrets.sample.psd1`: every account and user of the sample is kept
   and only its password is replaced, so the test follows the secrets the
   configuration really expects);
-- patches a **temporary copy** of the shipped `.psd1`: share path,
-  drive letters (the runner has no `F:` / `G:`), the encryption certificate and
-  thumbprint, `PSDscAllowPlainTextPassword = $false`, plus the edits of the
-  variant under test (see below).
+- patches a **temporary copy** of the shipped `.psd1`: share path, the
+  encryption certificate and thumbprint, `PSDscAllowPlainTextPassword = $false`,
+  plus the edits of the variant under test (see below). The shipped drive
+  letters (`F:` for data, `G:` for logs) are kept even though the runner has
+  neither: the scripts build the paths of the target node as plain strings
+  (`Join-NodePath`), so the MOF can be compiled on a machine that does not have
+  the drives of the node. The test of the pull server is the exception, see
+  `CfgAppPull`.
 
 #### CfgAppSql
 
@@ -219,7 +223,10 @@ Unlike the other suites, this one also stages the `.cer` in a temporary folder
 directly under the system drive (`C:\CfgCompilePull<8 hex digits>`, removed at
 the end of the run): the pull server reads its certificates locally, from the
 Data drive and the last segment of `SourcePath`, not from the UNC share, and the
-test checks that derivation.
+test checks that derivation. For that reason it is the only suite that replaces
+the data and log drive letters of the temporary `.psd1` by the system drive
+(`-SystemDriveLetters` of `New-CompileConfigFile`), because the script really
+reads a file from that drive while compiling.
 
 The registration key is written in clear text in the `File` resource that
 publishes `RegistrationKeys.txt` (the file has to contain it): the test does not
@@ -289,10 +296,9 @@ must **fail**, with a message that names the offending setting, and must leave
 | Credentials without the document encryption certificate (`PSDscAllowPlainTextPassword = $false` and no `CertificateFile` / `Thumbprint`) | the DSC refusal to store passwords as plain text |
 | Missing configuration file, missing secrets file | `Missing <path>` |
 
-The data and log drive letters of the shipped file are both replaced by the
-system drive in the temporary copy (the runner has no `F:` / `G:`), so the test
-cannot tell the data drive from the log drive: the index directory check proves
-that the path is derived from a drive and the folder, not which drive.
+The shipped drive letters are kept, so the checks tell the data drive from the
+log drive: for example the search index directory is under `F:\OfficeServer`
+and the Workflow Manager client is copied to `F:\SoftwarePackages\SWM\BIN`.
 
 #### Running and skipping
 

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Compile the configuration variants of `CfgAppSps` in the CI, second step (#136)
+  - `tests/CfgAppSps.Compile.Tests.ps1` now also compiles four variants of the shipped `CfgAppSps.psd1` and checks
+    their MOF: the two-server farm (the master as `ApplicationWithSearch` carrying the search topology, no wait for
+    secondary search nodes, guard of #52 and #54), the Workflow Manager enabled (client on every SharePoint node,
+    the master waiting for the SWM server and the other clients before `SPWorkflowService`, #112), the SQL
+    connection encryption `Mandatory` with its certificate host name, and the optional blocks (Central
+    Administration over HTTP, no My Site, no Office Online Server, Edge allowlist). The last step, the compilation
+    failures on an invalid configuration, has its own pull request.
+
 - Add a compilation test for `CfgAppSps` in the CI, first step: the shipped farm (#134)
   - New `tests/CfgAppSps.Compile.Tests.ps1`: it compiles `CfgAppSps.ps1` with the shipped `CfgAppSps.psd1`
     (master, web front end, search and Office Online Server nodes), throw-away certificates and dummy secrets

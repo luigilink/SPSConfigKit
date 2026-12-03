@@ -5,6 +5,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Make the reboot handling of the PDC easier to tune and to diagnose (#101)
+  - `CfgAppPdc.psd1` has a new optional block `NonNodeData.ADS.PendingReboot` (`SkipPendingFileRename`,
+    `SkipWindowsUpdate`) that sets which reboot sources the `PendingReboot` resource
+    `RebootOnSignalFromCreateADForest` ignores. The defaults keep the previous behaviour
+    (`PendingFileRenameOperations` ignored, Windows Update honoured), so an existing `.psd1` compiles the same MOF.
+    `SkipWindowsUpdate = $true` is for a PDC patched by the platform (Azure automatic patching).
+  - `wiki/Usage.md` documents the first-run reboot of the PDC (manual with the default LCM), how to check that the compiled MOF is current,
+    and how to find which reboot source triggered before restarting; `wiki/Configuration.md` documents the block.
+  - `tests/CfgAppPdc.Compile.Tests.ps1` checks the generated `PendingReboot` settings: set, block omitted, each key omitted.
+
 ### Added
 
 - Add Pester tests for the scripts of `scripts/init` in the CI (#146)

@@ -227,6 +227,50 @@ the Ola Hallengren jobs exist but are not scheduled. To have them scheduled on a
 
 Schedules are created once and never modified by DSC: a change made later in SQL Server Agent stays in place.
 
+## Optional: the PDC and its reboots
+
+`CfgAppPdc` (the lab / reference domain controller, applied in push mode) needs a restart at the first apply:
+
+1. `ADDomain` promotes the server and requests the post-promotion reboot itself.
+2. After the restart, the `PendingReboot` resource `RebootOnSignalFromCreateADForest` is a safety net: it requests
+   a further reboot only when a reboot source is still pending, then `WaitForADDomain` waits for the domain
+   controller to be ready before the rest of the configuration runs.
+
+**Who performs the restart depends on the LCM.** The PDC is meant to keep the default LCM settings, where
+`RebootNodeIfNeeded` is `$false`: the LCM only records that a reboot is required and the apply stops there (the
+resources that depend on it are not applied yet). **Restart the PDC manually**, then run `Start-DscConfiguration`
+again (or let the consistency check run) to finish the configuration. Expect this once on the first run and not
+afterwards. Only when you have explicitly configured an active LCM with `RebootNodeIfNeeded = $true` does the node
+restart by itself and resume the configuration.
+
+Which sources `PendingReboot` honours is set by the optional `NonNodeData.ADS.PendingReboot` block of
+`CfgAppPdc.psd1` (see [Configuration](Configuration)). By default it ignores `PendingFileRenameOperations`
+(unrelated entries such as EdgeUpdate cleanup would flag a reboot on every consistency check) and honours
+Component-Based Servicing, Windows Update and a pending computer rename. If the VM is patched by the platform
+(for example Azure automatic patching) and its Windows Update reboot marker must not restart the PDC, set
+`SkipWindowsUpdate = $true`.
+
+**Recompile after updating the repository.** The MOF is what the LCM applies, so a `CfgAppPdc.ps1` copied to the
+PDC before a fix still produces a MOF without it. To check that the MOF in use has the expected settings:
+
+```powershell
+Select-String -Path <MOF folder>\PDC1.mof -Pattern 'SkipPendingFileRename|SkipWindowsUpdate'
+```
+
+**If `Test-DscConfiguration` reports `[PendingReboot]RebootOnSignalFromCreateADForest` as not in desired state**,
+find the source **before** restarting the machine, because the restart clears it:
+
+```powershell
+# One boolean per source, as the resource reads it
+Invoke-DscResource -Name PendingReboot -ModuleName ComputerManagementDsc -Method Get -Property @{ Name = 'check' }
+
+# Content of the file renames (the resource only counts the entries)
+(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
+```
+
+`Get` returns `ComponentBasedServicing`, `WindowsUpdate`, `PendingFileRename`, `PendingComputerRename` and
+`CcmClientSDK`; the one that is `True` (and not skipped) asked for the reboot.
+
 ## Error handling
 
 - The compile script wraps everything in a `try { … } catch { … }` that

@@ -125,9 +125,17 @@ try {
     'ServiceBus.Namespace'         = $swmSettings.ServiceBus.Namespace
     'WorkflowManager.FarmDatabase' = $swmSettings.WorkflowManager.FarmDatabase
   }
+  $previousClientProductIds = @($swmSettings.WorkflowClient.PreviousProductIds | Where-Object { $null -ne $_ })
   $missingSwmSettings = @($requiredSwmSettings.Keys | Where-Object { [string]::IsNullOrWhiteSpace($requiredSwmSettings[$_]) } | Sort-Object)
   if ($missingSwmSettings.Count) {
     throw "NonNodeData.SWM settings are missing in ${inputFile}: $($missingSwmSettings -join ', '). Update the file from the version delivered with the kit."
+  }
+  $invalidPreviousProductIds = @($previousClientProductIds | Where-Object { $_ -notmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$' })
+  if ($invalidPreviousProductIds.Count) {
+    throw "NonNodeData.SWM.WorkflowClient.PreviousProductIds must be MSI ProductIds in the form {GUID} in ${inputFile}: invalid value(s): '$($invalidPreviousProductIds -join "', '")'."
+  }
+  if ($previousClientProductIds -contains $swmSettings.WorkflowClient.ProductId) {
+    throw "NonNodeData.SWM.WorkflowClient.PreviousProductIds must not contain WorkflowClient.ProductId in ${inputFile}: the client to install would be uninstalled."
   }
 
   # DRY: derive certificate paths from the single share root (NonNodeData.SourcePath)
@@ -439,8 +447,24 @@ try {
         }
       }
 
+      # Microsoft requires the previous client to be uninstalled before the new one is installed (the ProductId
+      # changes with every version, so MsiPackage cannot upgrade in place).
+      $swmClientDependsOn = @('[Script]MIDDLEWARE_SWMInstallServiceFabric', '[File]MIDDLEWARE_SWMLogFolder')
+      $swmPreviousIndex = 0
+      foreach ($swmPreviousProductId in @($ConfigurationData.NonNodeData.SWM.WorkflowClient.PreviousProductIds | Where-Object { $null -ne $_ })) {
+        $swmPreviousIndex++
+        MsiPackage "MIDDLEWARE_SWMRemoveClient$swmPreviousIndex" {
+          DependsOn = '[Script]MIDDLEWARE_SWMInstallServiceFabric', '[File]MIDDLEWARE_SWMLogFolder'
+          Ensure    = 'Absent'
+          Path      = (Join-NodePath $swmBin $ConfigurationData.NonNodeData.SWM.WorkflowClient.FileName)
+          ProductId = $swmPreviousProductId
+          LogPath   = (Join-NodePath $swmLogs "SWMClientRemove$swmPreviousIndex.log")
+        }
+        $swmClientDependsOn += "[MsiPackage]MIDDLEWARE_SWMRemoveClient$swmPreviousIndex"
+      }
+
       MsiPackage MIDDLEWARE_SWMInstallClient {
-        DependsOn = '[Script]MIDDLEWARE_SWMInstallServiceFabric', '[File]MIDDLEWARE_SWMLogFolder'
+        DependsOn = $swmClientDependsOn
         Ensure    = 'Present'
         Path      = (Join-NodePath $swmBin $ConfigurationData.NonNodeData.SWM.WorkflowClient.FileName)
         ProductId = $ConfigurationData.NonNodeData.SWM.WorkflowClient.ProductId

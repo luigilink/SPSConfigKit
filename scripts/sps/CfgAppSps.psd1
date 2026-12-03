@@ -258,6 +258,10 @@
         AllowOAuthHttp  = $false
         ClientFileName  = 'sharepointworkflowmanagerclient_x64.msi'
         ClientProductId = '{CE257EBF-44F7-4CDD-8AB5-08DDE86FE024}'
+        # Optional. When moving to a newer client MSI, set ClientFileName / ClientProductId to the new MSI and list the
+        # ProductId of every client version to remove here: it is uninstalled before the new one is installed.
+        # Remove the entries once every server is updated. See the wiki (Updating the Workflow Manager Client).
+        # ClientPreviousProductIds = @('{00000000-0000-0000-0000-000000000000}')
       }
       # Optional allowlist of Secrets.psd1 account names that SharePoint owns as Managed Accounts.
       # Defaults to @('FARM', 'IISAPP', 'SEARCH') when omitted (the historical set). Add an entry

@@ -339,6 +339,14 @@ try {
       if ($swmWorkflow.HostUri -like 'http://*' -and -not $swmWorkflow.AllowOAuthHttp) {
         throw 'NonNodeData.SharePoint.Workflow.HostUri uses http: set AllowOAuthHttp to $true, or use https.'
       }
+      $wfPreviousClientProductIds = @($swmWorkflow.ClientPreviousProductIds | Where-Object { $null -ne $_ })
+      $invalidPreviousProductIds = @($wfPreviousClientProductIds | Where-Object { $_ -notmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$' })
+      if ($invalidPreviousProductIds.Count -gt 0) {
+        throw ("NonNodeData.SharePoint.Workflow.ClientPreviousProductIds must be MSI ProductIds in the form {{GUID}}: invalid value(s): '{0}'." -f ($invalidPreviousProductIds -join "', '"))
+      }
+      if ($wfPreviousClientProductIds -contains $swmWorkflow.ClientProductId) {
+        throw 'NonNodeData.SharePoint.Workflow.ClientPreviousProductIds must not contain ClientProductId: the client to install would be uninstalled.'
+      }
     }
 
     #For All servers
@@ -669,8 +677,22 @@ try {
           Credential      = $SETUP
           MatchSource     = $true
         }
+        # Microsoft requires the previous client to be uninstalled before the new one is installed (the ProductId
+        # changes with every version, so MsiPackage cannot upgrade in place).
+        $wfClientDependsOn = @('[File]APPLICATION_SpsWorkflowClientGetSources')
+        $wfPreviousIndex = 0
+        foreach ($wfPreviousProductId in $wfPreviousClientProductIds) {
+          $wfPreviousIndex++
+          MsiPackage "APPLICATION_SpsWorkflowClientRemove$wfPreviousIndex" {
+            DependsOn = '[File]APPLICATION_SpsWorkflowClientGetSources'
+            Ensure    = 'Absent'
+            Path      = $wfClientDestination
+            ProductId = $wfPreviousProductId
+          }
+          $wfClientDependsOn += "[MsiPackage]APPLICATION_SpsWorkflowClientRemove$wfPreviousIndex"
+        }
         MsiPackage APPLICATION_SpsWorkflowClientInstall {
-          DependsOn = '[File]APPLICATION_SpsWorkflowClientGetSources'
+          DependsOn = $wfClientDependsOn
           Ensure    = 'Present'
           Path      = $wfClientDestination
           ProductId = $swmWorkflow.ClientProductId

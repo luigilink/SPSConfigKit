@@ -64,7 +64,9 @@ For a node carrying the `IsSWMServer` role flag, it provides:
   (`MicrosoftServiceFabric.<version>.exe /accepteula`, version 9.1.1583.9590 or higher as documented by
   Microsoft Learn), then the **SharePoint Workflow Manager Client** (a launch condition of the SPWFM
   installer), then **SharePoint Workflow Manager** (which also installs Service Bus 1.1). File names,
-  MSI `ProductId` (it changes with every version, read it in the MSI `Property` table) and the
+  MSI `ProductId` (it changes with every version; it is the `ProductCode` of the MSI `Property` table), the optional
+  `WorkflowClient.PreviousProductIds` (old client versions uninstalled before the new client, see
+  [Usage](Usage#optional-updating-the-sharepoint-workflow-manager-client)) and the
   minimum Service Fabric version are in `NonNodeData.SWM`; installation logs go to
   `<Drives.Logs>\<NonNodeData.SWM.LogFolder>`;
 - the **Service Bus farm** (`New-SBFarm`) and this host in the farm (`Add-SBHost`), in the
@@ -724,7 +726,13 @@ and is the canonical schema &mdash; treat the snippet above as a map.
   `Register-SPWorkflowService` accepts the alias instead of the host name is not documented. No certificate is
   imported on the SharePoint side: Learn asks for it only when SharePoint and Workflow Manager do not share a
   certificate authority and the farm uses self-signed certificates. `SPWorkflowService` only compares
-  `WorkflowHostUri` to decide whether it must run. Updating the client package later is not handled yet.
+  `WorkflowHostUri` to decide whether it must run.
+
+  To move the client to a newer MSI, set `ClientFileName` and `ClientProductId` to the new MSI and list the old
+  `ProductId` in the optional `ClientPreviousProductIds` array: each entry is uninstalled before the new client is
+  installed (the MSI `ProductId` changes with every version, so `MsiPackage` cannot upgrade in place). The
+  compilation fails when an entry is not a `{GUID}` or equals `ClientProductId`. The full procedure, including the
+  SWM server, is in [Usage](Usage#optional-updating-the-sharepoint-workflow-manager-client).
 - **`SharePoint.ManagedAccounts`** (optional) &mdash; allowlist of
   `Secrets.psd1` account names that SharePoint should register as
   `SPManagedAccount` resources on the farm master. Defaults to
@@ -940,7 +948,8 @@ are skipped automatically (e.g. SharePoint checks are not run against
   `WebApplications[*].CertName` resolves to a known cert `Name`;
   `OOS.CertFriendlyName` resolves to a known `FriendlyName`.
 - **Workflow** &mdash; when `SharePoint.Workflow.Enabled` is `$true`, `ServerName`, `HostUri`, `SiteUrl`,
-  `ClientFileName` and `ClientProductId` are declared, and an `http` `HostUri` comes with `AllowOAuthHttp`.
+  `ClientFileName` and `ClientProductId` are declared, an `http` `HostUri` comes with `AllowOAuthHttp`, and each
+  `ClientPreviousProductIds` entry is a `{GUID}` different from `ClientProductId`.
 - **SQL maintenance schedules** &mdash; when `SQL.MaintenanceSolution.Schedules` is not empty, each entry
   has a `Name`, a valid `StartTime` (HHMMSS), at least one job, consistent `FreqType` (4 / 8),
   `FreqInterval`, `SubdayType`, `SubdayInterval` and `EndTime` values; every job is one created by the

@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Update path for the SharePoint Workflow Manager Client MSI (#116)
+  - The MSI `ProductId` changes with every client version, so `MsiPackage` could not update an installed client.
+    Following the update procedure Microsoft documents (uninstall the old client, then install the new one), the new
+    optional `NonNodeData.SharePoint.Workflow.ClientPreviousProductIds` (`CfgAppSps`) and
+    `NonNodeData.SWM.WorkflowClient.PreviousProductIds` (`CfgAppSwm`) list the `ProductId` of the client versions to
+    remove: each is uninstalled (`MsiPackage`, `Ensure = 'Absent'`) before the new client is installed. Existing
+    configurations are unaffected (the setting is optional); the compilation fails when an entry is not a `{GUID}` or
+    equals the new `ProductId`.
+  - New wiki procedure "Updating the SharePoint Workflow Manager Client" in Usage. The SWM server update and the
+    `Upgrade Workflow Manager Farm` step remain manual, and the procedure has not been verified on a real farm.
+  - `tests/CfgAppSps.Compile.Tests.ps1` and `tests/CfgAppSwm.Compile.Tests.ps1` check the uninstall resources and their
+    order, and two invalid entries.
+
 - Add Pester tests for the scripts of `scripts/init` in the CI (#146)
   - New `tests/InitScripts.Tests.ps1`, run on any platform: the five scripts parse, carry their help, keep their
     parameters and their elevation requirement; the manifests load and declare the keys their script reads; every

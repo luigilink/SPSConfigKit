@@ -45,7 +45,7 @@ BeforeAll {
   $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:DashboardScript, [ref]$null, [ref]$parseErrors)
   if ($parseErrors.Count -gt 0) { throw "SPSDscDashboard.ps1 does not parse: $($parseErrors[0].Message)" }
   $functionNames = 'Get-SettingValue', 'ConvertTo-HtmlText', 'ConvertFrom-DscStatusData', 'Format-DscTimestamp', 'Format-DscError',
-  'Invoke-DscPullApi', 'Get-DscNodeData', 'ConvertTo-NodeCompliance', 'ConvertTo-DashboardHtml'
+  'Invoke-DscPullApi', 'Get-DscNodeData', 'ConvertTo-NodeCompliance', 'ConvertTo-DashboardHtml', 'Invoke-DashboardGenerate'
   $definitions = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
   foreach ($name in $functionNames) {
     $definition = $definitions | Where-Object { $_.Name -eq $name } | Select-Object -First 1
@@ -207,10 +207,14 @@ Describe 'SPSDscDashboard helpers' {
       $parsed.DurationInSeconds | Should -Be '3.2'
     }
 
-    It 'returns null for no data and warns, returning null, for invalid JSON' {
+    It 'returns null for no data, and null with a warning for invalid JSON' {
       ConvertFrom-DscStatusData -StatusData $null | Should -BeNullOrEmpty
-      $result = ConvertFrom-DscStatusData -StatusData @('{not json') 3>$null
+      $warnings = @()
+      $result = ConvertFrom-DscStatusData -StatusData @('{not json') 3>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.WarningRecord]) { $warnings += $_.Message } else { $_ }
+      }
       $result | Should -BeNullOrEmpty
+      ($warnings -join ' ') | Should -BeLike '*Unable to parse StatusData*'
     }
   }
 }
@@ -408,6 +412,7 @@ Describe 'SPSDscDashboard ConvertTo-DashboardHtml' {
     $html = ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion ''
     $html | Should -Match '<td>1 / 4</td>'
     $html | Should -Not -Match '0 / 0'
+    $html | Should -Match ('<td>' + $script:Dash + '</td>')
   }
 
   It 'encodes the heading, the node data, the errors and the resource errors' {
@@ -427,14 +432,31 @@ Describe 'SPSDscDashboard ConvertTo-DashboardHtml' {
 
   It 'shows the kit version only when there is one' {
     $nodes = @(New-ComplianceNode 'APP1' 'Compliant')
-    ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion '1.2.3' | Should -Match 'SPSConfigKit 1\.2\.3'
-    ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion '' | Should -Not -Match 'SPSConfigKit \d'
+    ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion '1.2.3' | Should -Match 'node\(s\) \u00B7 SPSConfigKit 1\.2\.3'
+    ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion '' | Should -Not -Match 'node\(s\) \u00B7 SPSConfigKit'
   }
 
   It 'renders an explicit note, and 0%, when the pull server has no node' {
     $html = ConvertTo-DashboardHtml -Nodes @() -Heading 'Farm' -KitVersion ''
     $html | Should -Match 'No registered nodes returned by the pull server\.'
     $html | Should -Match '<div class="pct">0%</div>'
+  }
+
+  It 'labels a Stale node, counts it as Other and shows a dash instead of the drift ratio' {
+    $nodes = @(New-ComplianceNode 'STALE1' 'Stale' -In 0 -Not 0)
+    $html = ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion ''
+    $html | Should -Match 'Stale / No data'
+    $html | Should -Match 'Other<span class="n">1</span>'
+    $html | Should -Not -Match '0 / 0'
+  }
+
+  It 'lists the drifted resources before the resources in the desired state in the node detail' {
+    $inState = [pscustomobject]@{ ResourceId = 'A-IN-STATE'; ModuleName = 'M'; ModuleVersion = '1'; InDesiredState = $true; DurationInSeconds = '1'; Error = '' }
+    $drifted = [pscustomobject]@{ ResourceId = 'Z-DRIFTED'; ModuleName = 'M'; ModuleVersion = '1'; InDesiredState = $false; DurationInSeconds = '1'; Error = '' }
+    $nodes = @(New-ComplianceNode 'WFE1' 'NonCompliant' -In 1 -Not 1 -Resources @($inState, $drifted))
+    $html = ConvertTo-DashboardHtml -Nodes $nodes -Heading 'Farm' -KitVersion ''
+    $html.IndexOf('Z-DRIFTED') | Should -BeGreaterThan -1
+    $html.IndexOf('Z-DRIFTED') | Should -BeLessThan $html.IndexOf('A-IN-STATE')
   }
 
   It 'is self-contained: no external script, stylesheet, import or remote URL' {
@@ -561,7 +583,8 @@ Describe 'SPSDscDashboard Invoke-DscPullApi' {
     $answer.value[0].Status | Should -Be 'Success'
     Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
       $Uri -eq 'https://pull.test/PSDSCPullServer.svc/Nodes' -and $Method -eq 'Get' -and
-      $Headers.Accept -eq 'application/json' -and $Headers.ProtocolVersion -eq '2.0'
+      $Headers.Accept -eq 'application/json' -and $Headers.ProtocolVersion -eq '2.0' -and
+      $PesterBoundParameters.UseBasicParsing -eq $true -and -not $PesterBoundParameters.ContainsKey('SkipCertificateCheck')
     }
   }
 
@@ -569,6 +592,24 @@ Describe 'SPSDscDashboard Invoke-DscPullApi' {
     $SkipCertificateCheck = $true
     [void](Invoke-DscPullApi -Uri 'https://pull.test/PSDSCPullServer.svc/Nodes')
     Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.SkipCertificateCheck -eq $true }
+  }
+}
+
+Describe 'SPSDscDashboard Invoke-DashboardGenerate' {
+
+  It 'builds the page from live data, where the reports are a hashtable keyed by agent id' {
+    $script:LiveData = [pscustomobject]@{
+      Nodes   = @([pscustomobject]@{ AgentId = 'AGENT-LIVE1'; NodeName = 'LIVE1'; ConfigurationNames = @('CfgAppSps') })
+      Reports = @{ 'AGENT-LIVE1' = @(New-Report -Start '2026-07-01T10:00:00' -End '2026-07-01T10:01:00' -InDesiredState (New-Resource 'R1')) }
+    }
+    Mock Get-DscNodeData { $script:LiveData }
+    $OutputPath = Join-Path $script:Work 'Live.html'
+    $Title = 'Live farm'
+    $KitVersion = ''
+    Invoke-DashboardGenerate 6>$null
+    $html = [System.IO.File]::ReadAllText($OutputPath)
+    $html | Should -Match '>LIVE1</a>'
+    $html | Should -Match 'Compliant<span class="n">1</span>'
   }
 }
 
@@ -656,7 +697,7 @@ Describe 'SPSDscDashboard script run' {
   }
 
   It 'fails with a clear message when the settings file is missing' {
-    $run = Invoke-DashboardScript -SettingsFile (Join-Path $script:Work 'no-such-settings.psd1')
+    $run = Invoke-DashboardScript -SettingsFile 'no-such-settings.psd1'
     $run.ExitCode | Should -Not -Be 0
     $run.Output | Should -BeLike '*Settings file not found at*no-such-settings.psd1*'
   }
@@ -677,13 +718,15 @@ Describe 'SPSDscDashboard script run' {
   It 'rejects an unknown action' {
     $run = Invoke-DashboardScript -SettingsText '@{ }' -Argument '-Action', 'Bogus'
     $run.ExitCode | Should -Not -Be 0
-    $run.Output | Should -BeLike '*Bogus*'
+    # Windows PowerShell 5.1 wraps the lines of a redirected error at the console width.
+    $run.Output.Replace(' ', '') | Should -BeLike '*Bogus*'
   }
 
   It 'refuses Install and Uninstall outside an elevated Windows session' -Skip:$isWindowsElevated {
     foreach ($action in 'Install', 'Uninstall') {
       $run = Invoke-DashboardScript -SettingsText '@{ }' -Argument '-Action', $action
       $run.ExitCode | Should -Not -Be 0 -Because "-Action $action needs an elevated Windows session"
+      $run.Output | Should -Match 'elevated|Principal|not supported' -Because 'it must stop on the elevation check, not on another error'
     }
   }
 
@@ -691,7 +734,12 @@ Describe 'SPSDscDashboard script run' {
     BeforeAll {
       # A UNC manifest path keeps Install from creating a folder or an SMB share.
       $script:TaskName = 'SPSConfigKit-DashboardTest-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-      $script:TaskSettings = "@{ NodeManifestPath = '\\localhost\NoSuchManifest'; Schedule = @{ TaskName = '$($script:TaskName)'; TaskPath = '\SPSConfigKitTests\' } }"
+      $script:TaskSettings = "@{ NodeManifestPath = '\\localhost\NoSuchManifest'; Schedule = @{ TaskName = '$($script:TaskName)'; TaskPath = '\SPSConfigKitTests\'; RunAfterInstall = `$false } }"
+    }
+
+    AfterAll {
+      # Safety net: a regression of -WhatIf must not leave a repeating task on the machine.
+      Unregister-ScheduledTask -TaskName $script:TaskName -TaskPath '\SPSConfigKitTests\' -Confirm:$false -ErrorAction SilentlyContinue
     }
 
     It 'registers nothing on Install -WhatIf' {

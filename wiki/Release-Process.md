@@ -198,6 +198,9 @@ host as the tests) on `scripts/dashboard/samples/mock-data.json`.
   `-SkipCertificateCheck` switch of the REST call (PowerShell 7 only; Windows
   PowerShell 5.1 uses a process-wide certificate callback that the test does not
   install).
+- **`Invoke-DashboardGenerate`** with live data, where the reports are a
+  hashtable keyed by agent id (the mock file gives an object instead, so the
+  script run below does not cover that path).
 - **`SPSDscDashboard.psd1`**: the shipped file declares every documented
   setting, and the script reads exactly the keys of the file (a setting that the
   script ignores, or that the script expects and the file lacks, fails the test).

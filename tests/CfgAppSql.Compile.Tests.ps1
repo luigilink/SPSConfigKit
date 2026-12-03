@@ -79,12 +79,27 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       Test-Path -LiteralPath ($script:MofFile + '.checksum') | Should -BeTrue
     }
 
+    It 'enables the whole File and Printer Sharing (Domain) and Remote Event Log Management (Any) rule groups, one Firewall resource per rule (#145)' {
+      $fileAndPrinter = @($script:Resources | Where-Object { $_.Id -like '`[Firewall`]SYSTEM_FileAndPrinterSharing_*' })
+      $remoteEventLog = @($script:Resources | Where-Object { $_.Id -like '`[Firewall`]SYSTEM_RemoteEventLogManagement_*' })
+      $fileAndPrinter.Count | Should -Be 16
+      $remoteEventLog.Count | Should -Be 3
+      foreach ($resource in $fileAndPrinter) {
+        $resource.Text | Should -Match 'Profile\s*=\s*\{\s*"Domain"\s*\}' -Because $resource.Id
+        $resource.Text | Should -Match 'Enabled\s*=\s*"True"' -Because $resource.Id
+      }
+      foreach ($resource in $remoteEventLog) {
+        $resource.Text | Should -Match 'Profile\s*=\s*\{\s*"Any"\s*\}' -Because $resource.Id
+        $resource.Text | Should -Match 'Enabled\s*=\s*"True"' -Because $resource.Id
+      }
+    }
+
     It 'contains <_>' -ForEach @(
       '[Service]SYSTEM_SvcSpoolerManualStopped'
       '[Service]SYSTEM_SvcAudioSrvManualStopped'
       '[Service]SYSTEM_SvcTWerSvcDisableStopped'
-      '[Script]SYSTEM_EnableFileAndPrinterSharing'
-      '[Script]SYSTEM_EnableRemoteEventLogManagement'
+      '[Firewall]SYSTEM_FileAndPrinterSharing_FPS-SMB-In-TCP'
+      '[Firewall]SYSTEM_RemoteEventLogManagement_RemoteEventLogSvc-In-TCP'
       '[File]APPLICATION_SqlGetSources'
       '[Group]MIDDLEWARE_AddSetupAccountToAdminGroup'
       '[SqlSetup]MIDDLEWARE_SqlMSSQLSERVER'

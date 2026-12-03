@@ -405,7 +405,7 @@ WHERE s.[name] IN (SELECT ScheduleName FROM @Wanted);
         State       = 'Stopped'
       }
       #Enable Windows Firewall File And Printer Sharing and Remote Event Log Management
-      #(SYSTEM_EnableFileAndPrinterSharing and SYSTEM_EnableRemoteEventLogManagement, defined once in scripts/common)
+      #(Firewall resources SYSTEM_FileAndPrinterSharing_* and SYSTEM_RemoteEventLogManagement_*, defined once in scripts/common)
       . $systemFirewallResources
     }
 

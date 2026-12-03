@@ -188,6 +188,7 @@ try {
     Import-DscResource -ModuleName CertificateDsc -ModuleVersion 6.0.0
     Import-DscResource -ModuleName ComputerManagementDsc -ModuleVersion 10.0.0
     Import-DscResource -ModuleName DnsServerDsc -ModuleVersion 3.0.3
+    Import-DscResource -ModuleName NetworkingDsc -ModuleVersion 9.1.0
     Import-DscResource -ModuleName PSDscResources -ModuleVersion 2.12.0.0
 
     #For All servers
@@ -226,7 +227,7 @@ try {
         State       = 'Stopped'
       }
       #Enable Windows Firewall File And Printer Sharing and Remote Event Log Management
-      #(SYSTEM_EnableFileAndPrinterSharing and SYSTEM_EnableRemoteEventLogManagement, defined once in scripts/common)
+      #(Firewall resources SYSTEM_FileAndPrinterSharing_* and SYSTEM_RemoteEventLogManagement_*, defined once in scripts/common)
       . $systemFirewallResources
       #Install the Remote Server Administration Tools for Active Directory Domain Services Tools
       WindowsFeature SYSTEM_ADS_Feature_RSAT-AD-Tools {

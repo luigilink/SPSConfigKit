@@ -50,6 +50,9 @@ wiki page for the full walkthrough, certificate rotation, and troubleshooting.
 
 For detailed usage, configuration, and getting started information, visit the [SPSConfigKit Wiki](https://github.com/luigilink/SPSConfigKit/wiki)
 
+The release archive `SPSConfigKit-<tag>.zip` also contains an offline HTML copy of the wiki for machines without
+Internet access: open `scripts/docs/index.html` after extracting it.
+
 ## Changelog
 
 A full list of changes in each version can be found in the [change log](CHANGELOG.md)

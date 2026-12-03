@@ -16,6 +16,15 @@ jobs:
       - name: Checkout code
         id: checkout_code
         uses: actions/checkout@v7
+      # Generate the offline HTML documentation from wiki/ into scripts/docs/
+      # so that it ships inside the ZIP file (no Internet access needed to read it)
+      - name: Build offline documentation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc
+          .github/scripts/build-offline-docs.sh scripts/docs "${{ github.ref_name }}"
+          python3 .github/scripts/check-offline-docs.py scripts/docs wiki
+        shell: bash
       # Create a ZIP file with project name and tag version
       - name: Create ZIP file of scripts
         run: |

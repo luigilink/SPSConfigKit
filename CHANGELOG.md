@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Include an offline HTML version of the wiki in the release archive (#139)
+  - The release workflow now converts `wiki/*.md` to standalone HTML with `pandoc` and ships the result in
+    `scripts/docs/` inside `SPSConfigKit-<tag>.zip`, so the documentation matching the version can be read on a
+    machine without Internet access (typical for SharePoint farms). Open `scripts/docs/index.html`.
+  - The pages inline their CSS and use no CDN, JavaScript or web font. The wiki links are rewritten to the HTML files,
+    `Home` becomes `index.html`, and `_Sidebar.md` becomes the navigation menu of every page.
+  - `.github/scripts/build-offline-docs.sh` builds the pages and `.github/scripts/check-offline-docs.py` fails on a
+    missing page, a broken internal link or anchor, or a resource that needs the network. The release workflow runs
+    both, and the new `SPSConfigKit CI Docs` workflow runs them on pull requests that change `wiki/`.
+  - New `scripts/README.md` points to `docs/index.html`.
 - Check that `CfgAppSps` refuses an invalid configuration in the CI, last step (#141)
   - `tests/CfgAppSps.Compile.Tests.ps1` now compiles seventeen invalid variants of the shipped `CfgAppSps.psd1` and
     checks that each one stops with a message naming the offending setting and leaves no node MOF: unknown SQL

@@ -18,7 +18,9 @@ from urllib.parse import unquote, urlparse
 
 RESOURCE_ATTRS = {"src", "srcset", "data", "poster", "action"}
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
-CSS_EXTERNAL = re.compile(r"url\(\s*['\"]?(?!data:|#)[^)]*\)|@import", re.IGNORECASE)
+# The data:/# exclusion comes right after "url(" and absorbs spaces and quotes itself,
+# so the regex cannot backtrack into flagging an embedded url("data:...") reference.
+CSS_EXTERNAL = re.compile(r"url\((?!\s*['\"]?\s*(?:data:|#))[^)]*\)|@import", re.IGNORECASE)
 
 
 class PageParser(HTMLParser):

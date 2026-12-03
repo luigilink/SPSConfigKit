@@ -64,7 +64,7 @@ For a node carrying the `IsSWMServer` role flag, it provides:
   (`MicrosoftServiceFabric.<version>.exe /accepteula`, version 9.1.1583.9590 or higher as documented by
   Microsoft Learn), then the **SharePoint Workflow Manager Client** (a launch condition of the SPWFM
   installer), then **SharePoint Workflow Manager** (which also installs Service Bus 1.1). File names,
-  MSI `ProductId` (it changes with every version, read it in the MSI `Property` table), the optional
+  MSI `ProductId` (it changes with every version; it is the `ProductCode` of the MSI `Property` table), the optional
   `WorkflowClient.PreviousProductIds` (old client versions uninstalled before the new client, see
   [Usage](Usage#optional-updating-the-sharepoint-workflow-manager-client)) and the
   minimum Service Fabric version are in `NonNodeData.SWM`; installation logs go to

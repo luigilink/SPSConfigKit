@@ -240,9 +240,9 @@ in the Workflow Manager Configuration Wizard. The kit automates the client steps
 > The kit has not verified this procedure on a real farm; it follows the Microsoft documentation above. Plan a
 > maintenance window: SharePoint 2013 workflows are unavailable while the clients and the farm are updated.
 
-1. Copy the new client MSI to `<SourcePath>\SWM\BIN` and read its `ProductId` in the MSI `Property` table. The
-   `ProductId` of the installed client is the current `ClientProductId` of `CfgAppSps.psd1`
-   (`WorkflowClient.ProductId` in `CfgAppSwm.psd1`).
+1. Copy the new client MSI to `<SourcePath>\SWM\BIN` and read its `ProductCode` in the MSI `Property` table: this
+   GUID is the value DSC calls `ProductId` (`ClientProductId` in `CfgAppSps.psd1`, `WorkflowClient.ProductId` in
+   `CfgAppSwm.psd1`). The `ProductId` of the installed client is the current value of these settings.
 2. In `CfgAppSps.psd1`, set `SharePoint.Workflow.ClientFileName` and `ClientProductId` to the new MSI and list the old
    `ProductId` in `ClientPreviousProductIds`. Do the same in `CfgAppSwm.psd1` with `SWM.WorkflowClient.FileName`,
    `ProductId` and `PreviousProductIds`. Each entry is uninstalled (`MsiPackage` with `Ensure = 'Absent'`) before the

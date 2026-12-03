@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     equals the new `ProductId`.
   - New wiki procedure "Updating the SharePoint Workflow Manager Client" in Usage. The SWM server update and the
     `Upgrade Workflow Manager Farm` step remain manual, and the procedure has not been verified on a real farm.
-  - `tests/CfgAppSps.Compile.Tests.ps1` checks the uninstall resources and their order, and two invalid entries.
+  - `tests/CfgAppSps.Compile.Tests.ps1` and `tests/CfgAppSwm.Compile.Tests.ps1` check the uninstall resources and their
+    order, and two invalid entries.
 
 - Add Pester tests for the compliance dashboard `scripts/dashboard/SPSDscDashboard.ps1` in the CI (#147)
   - New `tests/SPSDscDashboard.Tests.ps1`, run by the `test` and `test-ps51` jobs and on any platform: it loads the

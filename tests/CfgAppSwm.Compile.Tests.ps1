@@ -41,6 +41,18 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
         -Transform $transform -TransformArgument @{ SslCertificate = $SslCertificate }
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
     }
+
+    # Compiles a variant that declares the previous client ProductIds (a commented example in the shipped psd1).
+    function Invoke-SwmPreviousClientCompile {
+      param([string] $Name, [string] $Value)
+      $transform = {
+        param([string] $Text, [string] $Value)
+        return (Edit-Text $Text "(?m)^([ \t]*)#[ \t]*PreviousProductIds[ \t]*=[ \t]*@\([^\r\n]*\)" ('{G1}PreviousProductIds = ' + $Value))
+      }
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
+        -Transform $transform -TransformArgument @{ Value = $Value }
+      return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
+    }
   }
 
   AfterAll {
@@ -183,6 +195,55 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'has no DependsOn pointing to a resource missing from the MOF' {
       $dangling = @(Get-DanglingDependsOn -Resource $script:Resources)
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'Workflow Manager client update (#116)' {
+    BeforeAll {
+      $mofFolder = Invoke-SwmPreviousClientCompile -Name 'previous' -Value "@('{11111111-1111-1111-1111-111111111111}', '{22222222-2222-2222-2222-222222222222}')"
+      $script:Resources = @(Get-MofResource -Path (Join-Path $mofFolder 'SWM1.mof'))
+    }
+
+    It 'uninstalls every previous client from the client MSI, after Service Fabric and the log folder' {
+      $expected = @{ 1 = '{11111111-1111-1111-1111-111111111111}'; 2 = '{22222222-2222-2222-2222-222222222222}' }
+      $install = $script:Resources | Where-Object { $_.Id -eq '[MsiPackage]MIDDLEWARE_SWMInstallClient' }
+      foreach ($index in 1, 2) {
+        $remove = $script:Resources | Where-Object { $_.Id -eq "[MsiPackage]MIDDLEWARE_SWMRemoveClient$index" }
+        $remove | Should -Not -BeNullOrEmpty
+        Get-MofValue -Block $remove.Text -Name 'Ensure' | Should -Be 'Absent'
+        Get-MofValue -Block $remove.Text -Name 'ProductId' | Should -Be $expected[$index]
+        Get-MofValue -Block $remove.Text -Name 'Path' | Should -Be (Get-MofValue -Block $install.Text -Name 'Path')
+        Get-MofValue -Block $remove.Text -Name 'LogPath' | Should -Be "G:\LOGS\SWM\SWMClientRemove$index.log"
+        $remove.DependsOn | Should -Contain '[Script]MIDDLEWARE_SWMInstallServiceFabric'
+        $remove.DependsOn | Should -Contain '[File]MIDDLEWARE_SWMLogFolder'
+        $install.DependsOn | Should -Contain "[MsiPackage]MIDDLEWARE_SWMRemoveClient$index"
+      }
+      Get-MofValue -Block $install.Text -Name 'Ensure' | Should -Be 'Present'
+    }
+
+    It 'still installs the server after the client' {
+      ($script:Resources | Where-Object { $_.Id -eq '[MsiPackage]MIDDLEWARE_SWMInstallServer' }).DependsOn | Should -Contain '[MsiPackage]MIDDLEWARE_SWMInstallClient'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+
+    It 'adds no uninstall resource without a previous ProductId (shipped defaults)' {
+      $mofFolder = Invoke-SwmCompile -Name 'previous-none' -SslCertificate $true
+      $ids = @(Get-MofResource -Path (Join-Path $mofFolder 'SWM1.mof') | ForEach-Object { $_.Id })
+      $ids | Should -Not -Contain '[MsiPackage]MIDDLEWARE_SWMRemoveClient1'
+    }
+  }
+
+  Context 'invalid previous client ProductIds (#116)' {
+    It 'refuses <Title> and leaves no MOF' -ForEach @(
+      @{ Name = 'previous-invalid'; Title = 'a ProductId that is not a GUID'; Value = "@('not-a-guid')"; Message = "*PreviousProductIds must be MSI ProductIds*'not-a-guid'*" }
+      @{ Name = 'previous-current'; Title = 'the ProductId of the client to install'; Value = "@('{CE257EBF-44F7-4CDD-8AB5-08DDE86FE024}')"; Message = '*PreviousProductIds must not contain WorkflowClient.ProductId*' }
+    ) {
+      { Invoke-SwmPreviousClientCompile -Name $Name -Value $Value 2>$null } | Should -Throw -ExpectedMessage $Message
+      Test-Path -LiteralPath (Join-Path (Join-Path $script:Env.Work ('MOF-' + $Name)) 'SWM1.mof') | Should -BeFalse
     }
   }
 }

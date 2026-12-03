@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add Pester tests for the scripts of `scripts/init` in the CI (#146)
+  - New `tests/InitScripts.Tests.ps1`, run on any platform: the five scripts parse, carry their help, keep their
+    parameters and their elevation requirement; the manifests load and declare the keys their script reads; every
+    `Import-DscResource` module version of the `Cfg*.ps1` scripts must be installed at the same version by
+    `Initialize-DscNode.psd1` (and no module of the manifest is unused); the certificate, the share and the data drive of
+    the manifests agree with `Initialize-DscEncryption.ps1` and the shipped `Cfg*.psd1`;
+    `Initialize-SoftwarePackages.psd1` is complete and downloads the files the shipped configurations expect;
+    `Invoke-SPSDownload` is checked with the transfers mocked (BITS, then `Invoke-WebRequest` as a fallback).
+  - New `tests/InitScripts.Windows.Tests.ps1`, run on an elevated Windows PowerShell 5.1 session (the CI runner, where it
+    cannot be skipped silently): `Initialize-DscEncryption.ps1` creates the certificate, exports the `.cer` / `.pfx` and
+    patches a throw-away copy of the `Cfg*.psd1` (first run, reuse, `-NoPatch`, `-Force`); the other scripts are run up to
+    their first checks (missing manifest or configuration, nothing to do, unknown disk with `-WhatIf`).
+
 - Add Pester tests for the compliance dashboard `scripts/dashboard/SPSDscDashboard.ps1` in the CI (#147)
   - New `tests/SPSDscDashboard.Tests.ps1`, run by the `test` and `test-ps51` jobs and on any platform: it loads the
     functions of the script from its syntax tree (the script runs its action when executed) and checks the

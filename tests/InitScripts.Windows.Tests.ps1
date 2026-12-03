@@ -68,8 +68,9 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
         $target = Join-Path (Join-Path $root 'scripts') $relative
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
         Copy-Item -LiteralPath $file.FullName -Destination $target
-        $nodes = @((Import-PowerShellDataFile -LiteralPath $file.FullName).AllNodes)
-        $copies += [pscustomobject]@{ Path = $target; Original = $file.FullName; OriginalHash = (Get-Hash $file.FullName); HasNodes = ($nodes.Count -gt 0) }
+        $data = Import-PowerShellDataFile -LiteralPath $file.FullName
+        $hasNodes = $data.ContainsKey('AllNodes') -and (@($data.AllNodes | Where-Object { $null -ne $_ }).Count -gt 0)
+        $copies += [pscustomobject]@{ Path = $target; Original = $file.FullName; OriginalHash = (Get-Hash $file.FullName); HasNodes = $hasNodes }
       }
       $share = Join-Path $root 'share'
       New-Item -ItemType Directory -Path $share -Force | Out-Null
@@ -79,10 +80,16 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
     function Invoke-Encryption {
       param($Stage, [hashtable] $Parameter = @{})
       & $Stage.Script -SourcePath $Stage.Share -CertSubject $script:Subject @Parameter *>$null
+      [void](Get-DscCertificate)
     }
 
+    $script:SeenThumbprint = New-Object System.Collections.Generic.List[string]
     function Get-DscCertificate {
-      @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq ('CN=' + $script:Subject) })
+      $certificates = @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq ('CN=' + $script:Subject) })
+      foreach ($certificate in $certificates) {
+        if (-not $script:SeenThumbprint.Contains($certificate.Thumbprint)) { $script:SeenThumbprint.Add($certificate.Thumbprint) }
+      }
+      return $certificates
     }
 
     function Get-WildcardNode {
@@ -106,9 +113,10 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
   }
 
   AfterAll {
+    # -DeleteKey: removing the certificate alone would leave its private key on the machine.
     Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction SilentlyContinue |
       Where-Object { $_.Subject -eq ('CN=' + $script:Subject) } |
-      Remove-Item -Force -ErrorAction SilentlyContinue
+      Remove-Item -DeleteKey -Force -ErrorAction SilentlyContinue
     if ($script:Work -and (Test-Path -LiteralPath $script:Work)) {
       Remove-Item -LiteralPath $script:Work -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -213,27 +221,39 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
     }
 
     It 'rotates the certificate with -Force and -PfxPassword and refreshes the thumbprint' {
-      Initialize-TestCertificate
       $stage = New-Stage -Name 'rotated'
+      # Patch the stage with the current certificate first, so the rotation has a thumbprint to replace.
+      Invoke-Encryption -Stage $stage -Parameter @{ PfxPassword = $script:PfxSecret }
       $before = (Get-DscCertificate)[0].Thumbprint
+      foreach ($copy in ($stage.Psd1 | Where-Object { $_.HasNodes })) {
+        (Get-WildcardNode -Path $copy.Path).Thumbprint | Should -Be $before -Because $copy.Path
+      }
       Invoke-Encryption -Stage $stage -Parameter @{ Force = $true; PfxPassword = $script:PfxSecret }
       $certificates = Get-DscCertificate
       $certificates.Count | Should -Be 1
       $certificates[0].Thumbprint | Should -Not -Be $before
       foreach ($copy in ($stage.Psd1 | Where-Object { $_.HasNodes })) {
         (Get-WildcardNode -Path $copy.Path).Thumbprint | Should -Be $certificates[0].Thumbprint -Because $copy.Path
+        Get-Hash ($copy.Path + '.bak') | Should -Be $copy.OriginalHash -Because 'the backup keeps the original file'
       }
     }
   }
 
   Context 'Initialize-DscDisks, Add-DscNodeToDomain, Initialize-DscNode, Initialize-SoftwarePackages: stop before changing anything' {
     BeforeAll {
+      # Initialize-SoftwarePackages.ps1 sets the TLS protocols of the process before it checks its manifest.
+      $script:Tls = [Net.ServicePointManager]::SecurityProtocol
+
       function New-ConfigFile {
         param([string] $Name, [string] $Text)
         $path = Join-Path $script:Work ($Name + '.psd1')
         Set-Content -LiteralPath $path -Value $Text -Encoding UTF8
         $path
       }
+    }
+
+    AfterAll {
+      [Net.ServicePointManager]::SecurityProtocol = $script:Tls
     }
 
     It 'Initialize-DscDisks refuses a missing configuration file' {
@@ -245,15 +265,21 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
       $managed = New-ConfigFile -Name 'disks-managed' -Text "@{ NonNodeData = @{ ManageDisks = `$false; Disks = @( @{ Id = '98'; Letter = 'F'; Type = 'Data'; FSLabel = 'DATA'; AllocationUnitSize = 4KB } ) } }"
       $osOnly = New-ConfigFile -Name 'disks-os' -Text "@{ NonNodeData = @{ Disks = @( @{ Id = '0'; Letter = 'C'; Type = 'OS'; FSLabel = 'SYSTEM'; AllocationUnitSize = 4KB } ) } }"
       $script = Join-Path $script:InitRoot 'Initialize-DscDisks.ps1'
-      (& $script -ConfigPath $managed *>&1 | Out-String) | Should -BeLike '*storage is managed by the customer*'
-      (& $script -ConfigPath $osOnly *>&1 | Out-String) | Should -BeLike '*No non-OS disks declared*'
+      (& $script -ConfigPath $managed -WhatIf *>&1 | Out-String) | Should -BeLike '*storage is managed by the customer*'
+      (& $script -ConfigPath $osOnly -WhatIf *>&1 | Out-String) | Should -BeLike '*No non-OS disks declared*'
     }
 
     It 'Initialize-DscDisks reports a disk that does not exist and changes nothing with -WhatIf' {
       $missing = New-ConfigFile -Name 'disks-missing' -Text "@{ NonNodeData = @{ Disks = @( @{ Id = '98'; Letter = 'F'; Type = 'Data'; FSLabel = 'DATA'; AllocationUnitSize = 4KB } ) } }"
       $ErrorActionPreference = 'Continue'
-      { & (Join-Path $script:InitRoot 'Initialize-DscDisks.ps1') -ConfigPath $missing -WhatIf *>$null } |
-        Should -Throw -ExpectedMessage '*completed with 1 issue(s)*'
+      $output = @()
+      $failure = ''
+      try {
+        & (Join-Path $script:InitRoot 'Initialize-DscDisks.ps1') -ConfigPath $missing -WhatIf *>&1 | ForEach-Object { $output += $_.ToString() }
+      }
+      catch { $failure = $_.Exception.Message }
+      ($output -join ' ') | Should -BeLike '*No disk with Number 98 found*'
+      $failure | Should -BeLike '*completed with 1 issue(s)*'
     }
 
     It '<Script> refuses a missing manifest' -ForEach @(

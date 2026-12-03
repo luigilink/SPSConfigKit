@@ -225,9 +225,12 @@ Describe 'Initialize-SoftwarePackages.psd1' {
     $sourcePath = $script:DscNode.Certificate.SourcePath
     $sps = $script:Configs['CfgAppSps'].NonNodeData
     $swm = $script:Configs['CfgAppSwm'].NonNodeData.SWM
+    # The subfolders of the configurations, with the defaults of CfgAppSps.ps1 (BIN / LP / CU under <product>).
+    $oosUpdates = if ($sps.OOS.Subfolders.CumulativeUpdate) { $sps.OOS.Subfolders.CumulativeUpdate } else { 'CU' }
+    $spsLanguagePacks = if ($sps.SharePoint.Subfolders.LanguagePack) { $sps.SharePoint.Subfolders.LanguagePack } else { 'LP' }
     $expected = [ordered]@{
       'SharePoint cumulative update'         = ConvertTo-SharePath -Path $sps.SharePoint.UberCumulativeUpdate -SourcePath $sourcePath
-      'Office Online Server update'          = 'OOS\CU\' + $sps.OOS.CUFileName
+      'Office Online Server update'          = 'OOS\' + $oosUpdates + '\' + $sps.OOS.CUFileName
       'Workflow Manager client (SharePoint)' = 'SWM\BIN\' + $sps.SharePoint.Workflow.ClientFileName
       'Service Fabric'                       = 'SWM\BIN\' + $swm.ServiceFabric.FileName
       'Workflow Manager client (SWM)'        = 'SWM\BIN\' + $swm.WorkflowClient.FileName
@@ -242,7 +245,7 @@ Describe 'Initialize-SoftwarePackages.psd1' {
     }
     # A language pack is a disk image extracted into SPS\LP\<locale>.
     foreach ($language in $sps.SharePoint.LanguagePacks) {
-      $folder = ('SPS\LP\' + $language).ToLowerInvariant()
+      $folder = ('SPS\' + $spsLanguagePacks + '\' + $language).ToLowerInvariant()
       if (-not ($script:Packages.SoftwarePackages | Where-Object { $_.Extract -and $_.Path.ToLowerInvariant() -eq $folder })) {
         $problems += "SharePoint language pack ${language}: no extracted package in $folder"
       }

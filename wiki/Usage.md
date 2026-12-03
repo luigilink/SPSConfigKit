@@ -266,7 +266,8 @@ By default the web applications use NTLM. To switch one to Kerberos (see
 [Configuration](Configuration#kerberos-web-applications-authentication) for the key and the prerequisites):
 
 1. Check that the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` are registered on the `IISAPP` account and that
-   the host name has an A record. The kit does not manage them: ask the AD team.
+   the host name has an A record. `CfgAppPdc` registers the SPNs of `NonNodeData.ServicePrincipalNames` (apply it first);
+   otherwise ask the AD team.
 2. Set `Authentication = 'Kerberos'` on the web application of `CfgAppSps.psd1`, recompile and apply the farm.
    Changing the authentication of the zone can restart the IIS site of the web application: do it in a maintenance
    window on a production farm.

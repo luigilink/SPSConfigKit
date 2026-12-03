@@ -815,11 +815,13 @@ registered yet. SharePoint configures IIS itself: the kit writes no IIS or `web.
 Authentication = 'Kerberos'
 ```
 
-The kit does **not** create or check the prerequisites; they are managed outside it (typically by the AD team):
+`CfgAppSps` does not create or check the prerequisites:
 
 - the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` of every Kerberos web application, on the application pool
-  account (`IISAPP`, shared by all the web applications). An SPN can be registered on one account only, so two web
-  applications cannot share a host name;
+  account (`IISAPP`, shared by all the web applications). `CfgAppPdc` registers them from the list
+  `NonNodeData.ServicePrincipalNames` of `CfgAppPdc.psd1` (see below); with another domain controller configuration,
+  the AD team registers them. An SPN can be registered on one account only, so two web applications cannot share a
+  host name;
 - an **A record** for the host name (the `DnsRecords` of `CfgAppPdc.psd1` publish A records). A CNAME does not work:
   the client asks for a ticket for the target name instead of the SPN.
 
@@ -853,6 +855,22 @@ the default shown applies. Component-Based Servicing and a pending computer rena
 | ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `SkipPendingFileRename` | `$true`  | `$true`: `PendingFileRenameOperations` entries (for example EdgeUpdate cleanup, #88) do not count as a pending reboot.         |
 | `SkipWindowsUpdate`     | `$false` | `$true`: the Windows Update reboot marker does not count, for a PDC patched by the platform (Azure automatic patching).        |
+
+### `CfgAppPdc.psd1`: `NonNodeData.ServicePrincipalNames` (optional)
+
+The SPNs `CfgAppPdc` registers (`ADServicePrincipalName` of `ActiveDirectoryDsc`), one entry per SPN, after the `ADUser`
+resource of the account:
+
+```powershell
+ServicePrincipalNames = @(
+    @{ ServicePrincipalName = 'HTTP/sharepoint'            ; Account = 'IISAPP' }
+    @{ ServicePrincipalName = 'HTTP/sharepoint.contoso.com'; Account = 'IISAPP' }
+)
+```
+
+`Account` is the `Name` of a service account of `Secrets.psd1` that is provisioned in AD (`IsAdAccount` not `$false`).
+The compilation fails on a duplicate SPN and on an unknown account. An SPN already registered on another account is
+moved to this one (check `setspn -X` first). Apply `CfgAppPdc` before `CfgAppSps` uses Kerberos.
 
 ## `scripts/init/Initialize-SoftwarePackages.psd1`
 

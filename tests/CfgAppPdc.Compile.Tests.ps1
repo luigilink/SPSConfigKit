@@ -11,6 +11,13 @@ BeforeDiscovery {
   . (Join-Path $PSScriptRoot 'CompileTestHelpers.ps1')
   $skipCompile = Get-CompileSkipReason -ScriptPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/pdc/CfgAppPdc.ps1')
   if ($skipCompile) { Write-Warning "Skipping CfgAppPdc compilation tests: $skipCompile" }
+
+  # Invalid ServicePrincipalNames: each must stop the compilation with a message naming the problem (the edits of
+  # the psd1 are defined at run time under the same Id).
+  $invalidConfigurations = @(
+    @{ Id = 'spn-duplicate'; Title = 'the same SPN listed twice'; Message = "*Duplicate SPN 'HTTP/sharepoint' in NonNodeData.ServicePrincipalNames*" }
+    @{ Id = 'spn-unknown-account'; Title = 'an SPN on an account that Secrets.psd1 does not provision'; Message = "*'HTTP/sharepoint' targets Account 'UNKNOWN'*" }
+  )
 }
 
 # Nothing runs outside this Describe, so a skipped run never creates certificates or files.
@@ -26,14 +33,15 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
         @{ Name = 'ADSAFEMODE'; UserName = 'DSRM'; IsAdAccount = $false }
         @{ Name = 'SQLSERVER'; UserName = 'CONTOSO\svcsqlserver' }
         @{ Name = 'ADSYNC'; UserName = 'CONTOSO\svcspsadsync' }
+        @{ Name = 'IISAPP'; UserName = 'CONTOSO\svcspsiisapp' }
       ) + @($script:CertificateNames | ForEach-Object { @{ Name = $_; UserName = $_; IsAdAccount = $false } })) -User @(
       @{ Name = 'Giulia Romano'; UserName = 'CONTOSO\giulia.romano'; DisplayName = 'Giulia Romano'; GivenName = 'Giulia'; SurName = 'Romano' }
     )
 
     function Invoke-PdcCompile {
-      param([string] $Name, [bool] $EdgePolicies, [bool] $CertificateAuthority, [string] $PendingReboot = '')
+      param([string] $Name, [bool] $EdgePolicies, [bool] $CertificateAuthority, [string] $PendingReboot = '', [scriptblock] $Edit)
       $transform = {
-        param([string] $Text, [bool] $EdgePolicies, [bool] $CertificateAuthority, [string] $PendingReboot)
+        param([string] $Text, [bool] $EdgePolicies, [bool] $CertificateAuthority, [string] $PendingReboot, [scriptblock] $Edit)
         if (-not $EdgePolicies) {
           $Text = Edit-Text $Text '(?m)^([ \t]*ApplyEdgePolicies[ \t]*=[ \t]*)\$True' '{G1}$False'
         }
@@ -61,11 +69,39 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
             $Text = Edit-Text $Text $fileRenameFlip '{G1}$false'
           }
         }
+        if ($Edit) { $Text = & $Edit $Text }
         return $Text
       }
       $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
-        -Transform $transform -TransformArgument @{ EdgePolicies = $EdgePolicies; CertificateAuthority = $CertificateAuthority; PendingReboot = $PendingReboot }
+        -Transform $transform -TransformArgument @{ EdgePolicies = $EdgePolicies; CertificateAuthority = $CertificateAuthority; PendingReboot = $PendingReboot; Edit = $Edit }
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
+    }
+
+    # Compiles an invalid variant: whether it threw, the message, and the node MOFs left behind.
+    function Invoke-PdcFailure {
+      param([string] $Name, [scriptblock] $Edit)
+      $result = @{ Threw = $false }
+      $messages = New-Object System.Collections.Generic.List[string]
+      try {
+        Invoke-PdcCompile -Name $Name -EdgePolicies $true -CertificateAuthority $true -Edit $Edit 2>&1 |
+          ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $messages.Add($_.Exception.Message) } }
+      }
+      catch { $result.Threw = $true; $messages.Add($_.Exception.Message) }
+      $result.Message = $messages -join "`n"
+      $result.MofCount = @(Get-ChildItem -Path (Join-Path $script:Env.Work ('MOF-' + $Name)) -Filter '*.mof' -ErrorAction SilentlyContinue).Count
+      return [pscustomobject]$result
+    }
+
+    # The invalid variants, by Id (see $invalidConfigurations in BeforeDiscovery).
+    $script:InvalidEdits = @{
+      'spn-duplicate'       = {
+        param([string] $Text)
+        Edit-Text $Text "(?m)^([ \t]*)@\{[ \t]*ServicePrincipalName[ \t]*=[ \t]*'HTTP/sharepoint\.contoso\.com'" "{G1}@{ ServicePrincipalName = 'HTTP/sharepoint'"
+      }
+      'spn-unknown-account' = {
+        param([string] $Text)
+        Edit-Text $Text "(?m)^([ \t]*@\{[ \t]*ServicePrincipalName[ \t]*=[ \t]*'HTTP/sharepoint'[ \t]*;[ \t]*Account[ \t]*=[ \t]*)'IISAPP'" "{G1}'UNKNOWN'"
+      }
     }
 
     # MOF text of a resource with the escaped backslashes decoded.
@@ -119,6 +155,9 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       '[DnsRecordA]SYSTEM_ADS_DnsRecord_oosweb'
       '[ADUser]SYSTEM_ADS_CreateServiceAccount_SQLSERVER'
       '[ADUser]SYSTEM_ADS_CreateServiceAccount_ADSYNC'
+      '[ADUser]SYSTEM_ADS_CreateServiceAccount_IISAPP'
+      '[ADServicePrincipalName]SYSTEM_ADS_ServicePrincipalName_HTTP_sharepoint'
+      '[ADServicePrincipalName]SYSTEM_ADS_ServicePrincipalName_HTTP_sharepoint_contoso_com'
       '[ADObjectPermissionEntry]SYSTEM_ADS_GrantADSyncReplicateDirectoryChanges'
       '[ADUser]SYSTEM_ADS_CreateUserAccount_Giulia Romano'
       '[WindowsFeature]SYSTEM_ADS_Feature_ADCS-Cert-Authority'
@@ -135,6 +174,17 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:Ids | Should -Contain "[Certreq]SYSTEM_ADS_CreateCertificate$_"
       $script:Ids | Should -Contain "[CertificateExport]SYSTEM_ADS_ExportCER_$_"
       $script:Ids | Should -Contain "[CertificateExport]SYSTEM_ADS_ExportPFX_$_"
+    }
+
+    It 'registers <Spn> on the IISAPP account after the account is created' -ForEach @(
+      @{ Spn = 'HTTP/sharepoint'; Id = '[ADServicePrincipalName]SYSTEM_ADS_ServicePrincipalName_HTTP_sharepoint' }
+      @{ Spn = 'HTTP/sharepoint.contoso.com'; Id = '[ADServicePrincipalName]SYSTEM_ADS_ServicePrincipalName_HTTP_sharepoint_contoso_com' }
+    ) {
+      $block = Get-DecodedBlock -Resource $script:Resources -Id $Id
+      Get-MofValue -Block $block -Name 'ServicePrincipalName' | Should -Be $Spn
+      Get-MofValue -Block $block -Name 'Account' | Should -Be 'svcspsiisapp'
+      Get-MofValue -Block $block -Name 'Ensure' | Should -Be 'Present'
+      $script:DependsOn[$Id] | Should -Contain '[ADUser]SYSTEM_ADS_CreateServiceAccount_IISAPP'
     }
 
     It 'does not provision the credential containers as AD users' {
@@ -256,6 +306,16 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $block = Get-PendingRebootBlock -Mode 'OmitWindowsUpdate'
       $block | Should -Match 'SkipPendingFileRename\s*=\s*False'
       $block | Should -Match 'SkipWindowsUpdate\s*=\s*False'
+    }
+  }
+
+  Context 'invalid ServicePrincipalNames stop the compilation' {
+    It 'fails on <Title> and names the problem, without leaving a node MOF' -ForEach $invalidConfigurations {
+      $script:InvalidEdits.ContainsKey($Id) | Should -BeTrue -Because "the edit of '$Id' is missing"
+      $result = Invoke-PdcFailure -Name ('invalid-' + $Id) -Edit $script:InvalidEdits[$Id]
+      $result.Threw | Should -BeTrue -Because 'the compilation must not succeed'
+      $result.Message | Should -BeLike $Message
+      $result.MofCount | Should -Be 0 -Because 'a failed compilation must not leave a node MOF to publish'
     }
   }
 

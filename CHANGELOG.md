@@ -12,13 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     in `CfgAppSps.psd1`. `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`) for the Default zone,
     `NTLM` when it is omitted; any other value fails the compilation. The shipped file sets `Kerberos`. SharePoint
     configures IIS itself: the kit writes no IIS or `web.config` setting.
-  - The SPNs (`HTTP/<host>` and `HTTP/<host>.<DomainName>` on the application pool account) and the A record of the
-    host name (a CNAME does not work with Kerberos) are prerequisites managed outside the kit (AD team); the kit
-    neither creates nor checks them.
+  - `CfgAppSps` does not create or check the prerequisites: the SPNs and the A record of the host name (a CNAME does
+    not work with Kerberos). `CfgAppPdc.psd1` has a new optional list `NonNodeData.ServicePrincipalNames`
+    (`ServicePrincipalName`, `Account` = a `Secrets.psd1` account name; the shipped file lists `HTTP/sharepoint` and
+    `HTTP/sharepoint.contoso.com` on `IISAPP`) that `CfgAppPdc` registers with `ADServicePrincipalName`
+    (`ActiveDirectoryDsc`) after the `ADUser` of the account. The compilation fails on a duplicate SPN and on an
+    unknown account; an SPN already registered on another account is moved.
   - New wiki section "Kerberos web applications" (`Configuration`) and a validation procedure in `Usage`
     (`setspn -L`, `setspn -X`, `klist`, browser test, going back to NTLM). The default zone only.
   - `tests/CfgAppSps.Compile.Tests.ps1` checks the shipped Kerberos value, the `NTLM` and omitted variants and the
-    invalid value; `tests/ConfigData.Tests.ps1` checks the value. Only validated by compilation
+    invalid value, `tests/CfgAppPdc.Compile.Tests.ps1` the SPN resources, the duplicate and the unknown account; `tests/ConfigData.Tests.ps1` checks the value. Only validated by compilation
     and static checks, not on a real farm.
 
 ## [1.11.0] - 2026-12-03

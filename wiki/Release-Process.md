@@ -381,13 +381,16 @@ treat it as a secret.
 #### CfgAppPdc
 
 Three variants are compiled (the secrets file carries the credential containers
-with `IsAdAccount = $false`, two domain service accounts and one user):
+with `IsAdAccount = $false`, three domain service accounts, `IISAPP` among them, and one user):
 
 | Variant | Checked |
 |---------|---------|
-| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, every credential encrypted, no dummy password in clear text. |
+| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, the two `ADServicePrincipalName` resources of `NonNodeData.ServicePrincipalNames` (the SPN, the `IISAPP` account as `sAMAccountName`, after its `ADUser`), every credential encrypted, no dummy password in clear text. |
 | `ApplyEdgePolicies = $False` | No Edge policy GPO, while the organizational units and the accounts are still provisioned (regression guard of #88). |
 | `IsADCServer = $False` | No certificate authority, `Certreq` or `CertificateExport` resource, and the domain is still built. |
+
+Two invalid `ServicePrincipalNames` are also compiled and must **fail** with a message that names the problem and leave
+**no node MOF**: the same SPN listed twice, and an SPN on an account that `Secrets.psd1` does not provision.
 
 #### CfgAppSps
 

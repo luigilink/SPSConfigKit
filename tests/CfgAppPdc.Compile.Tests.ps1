@@ -31,19 +31,23 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     )
 
     function Invoke-PdcCompile {
-      param([string] $Name, [bool] $EdgePolicies, [bool] $CertificateAuthority)
+      param([string] $Name, [bool] $EdgePolicies, [bool] $CertificateAuthority, [bool] $InvertPendingReboot = $false)
       $transform = {
-        param([string] $Text, [bool] $EdgePolicies, [bool] $CertificateAuthority)
+        param([string] $Text, [bool] $EdgePolicies, [bool] $CertificateAuthority, [bool] $InvertPendingReboot)
         if (-not $EdgePolicies) {
           $Text = Edit-Text $Text '(?m)^([ \t]*ApplyEdgePolicies[ \t]*=[ \t]*)\$True' '{G1}$False'
         }
         if (-not $CertificateAuthority) {
           $Text = Edit-Text $Text '(?m)^([ \t]*IsADCServer[ \t]*=[ \t]*)\$True' '{G1}$False'
         }
+        if ($InvertPendingReboot) {
+          $Text = Edit-Text $Text '(?m)^([ \t]*SkipPendingFileRename[ \t]*=[ \t]*)\$true' '{G1}$false'
+          $Text = Edit-Text $Text '(?m)^([ \t]*SkipWindowsUpdate[ \t]*=[ \t]*)\$false' '{G1}$true'
+        }
         return $Text
       }
       $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
-        -Transform $transform -TransformArgument @{ EdgePolicies = $EdgePolicies; CertificateAuthority = $CertificateAuthority }
+        -Transform $transform -TransformArgument @{ EdgePolicies = $EdgePolicies; CertificateAuthority = $CertificateAuthority; InvertPendingReboot = $InvertPendingReboot }
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
     }
 
@@ -150,6 +154,12 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
     }
 
+    It 'makes the reboot check ignore PendingFileRenameOperations and honour Windows Update by default (#88, #101)' {
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[PendingReboot]RebootOnSignalFromCreateADForest'
+      $block | Should -Match 'SkipPendingFileRename\s*=\s*True'
+      $block | Should -Match 'SkipWindowsUpdate\s*=\s*False'
+    }
+
     It 'derives the exported certificate paths from the share root' {
       $cer = Get-DecodedBlock -Resource $script:Resources -Id '[CertificateExport]SYSTEM_ADS_ExportCER_DscPullCert'
       $pfx = Get-DecodedBlock -Resource $script:Resources -Id '[CertificateExport]SYSTEM_ADS_ExportPFX_DscPullCert'
@@ -191,6 +201,19 @@ Describe 'CfgAppPdc compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       foreach ($dummy in $script:Env.DummyPasswords) {
         $text.Contains($dummy) | Should -BeFalse -Because 'a dummy secret must never appear in clear text in the MOF'
       }
+    }
+  }
+
+  Context 'PendingReboot sources set in NonNodeData.ADS.PendingReboot' {
+    BeforeAll {
+      $mofFolder = Invoke-PdcCompile -Name 'pendingreboot' -EdgePolicies $true -CertificateAuthority $true -InvertPendingReboot $true
+      $script:Resources = @(Get-MofResource -Path (Join-Path $mofFolder 'PDC1.mof'))
+    }
+
+    It 'passes the configured values to the PendingReboot resource' {
+      $block = Get-DecodedBlock -Resource $script:Resources -Id '[PendingReboot]RebootOnSignalFromCreateADForest'
+      $block | Should -Match 'SkipPendingFileRename\s*=\s*False'
+      $block | Should -Match 'SkipWindowsUpdate\s*=\s*True'
     }
   }
 

@@ -167,6 +167,15 @@ try {
     [System.String] $domainDN = ($fullQualifiedDomainName -split '\.' | ForEach-Object { "DC=$_" }) -join ','
     [System.String] $svcOUActiveDirectoryPath = "OU=ServiceAccounts,$domainDN"
     [System.String] $intOUActiveDirectoryPath = "OU=INT,$domainDN"
+    # Reboot sources the PendingReboot resource ignores. Optional block
+    # NonNodeData.ADS.PendingReboot; when absent the defaults below apply.
+    $pendingRebootSetting = $ConfigurationData.NonNodeData.ADS.PendingReboot
+    [System.Boolean] $skipPendingFileRename = $true
+    [System.Boolean] $skipWindowsUpdate = $false
+    if ($pendingRebootSetting -is [System.Collections.IDictionary]) {
+      if ($pendingRebootSetting.Contains('SkipPendingFileRename')) { $skipPendingFileRename = [System.Boolean] $pendingRebootSetting.SkipPendingFileRename }
+      if ($pendingRebootSetting.Contains('SkipWindowsUpdate')) { $skipWindowsUpdate = [System.Boolean] $pendingRebootSetting.SkipWindowsUpdate }
+    }
 
     # NOTE: Module versions below MUST stay in sync with
     #       scripts/init/Initialize-DscNode.psd1 (Modules table).
@@ -302,13 +311,18 @@ try {
         DependsOn                     = '[WindowsFeature]SYSTEM_ADS_Feature_DNS'
       }
       #Reboot the server after creating the Active Directory Domain Services
+      # ADDomain already requests the post-promotion reboot itself; this resource is
+      # a safety net for the reboot sources it does not cover. Which sources it
+      # honours is set by NonNodeData.ADS.PendingReboot (#101).
       PendingReboot RebootOnSignalFromCreateADForest {
         Name                  = 'RebootOnSignalFromCreateADForest'
-        # Only react to the post-promotion reboot (Component-Based Servicing),
-        # not to unrelated PendingFileRenameOperations churn (e.g. EdgeUpdate
-        # cleaning old version folders), which would otherwise flag a pending
+        # Skipped by default: unrelated PendingFileRenameOperations churn (e.g.
+        # EdgeUpdate cleaning old version folders) would otherwise flag a pending
         # reboot on every consistency check (#88).
-        SkipPendingFileRename = $true
+        SkipPendingFileRename = $skipPendingFileRename
+        # Honoured by default; set SkipWindowsUpdate when the platform patches the
+        # VM (Azure automatic patching) and its reboot markers must not restart the PDC.
+        SkipWindowsUpdate     = $skipWindowsUpdate
         DependsOn             = '[ADDomain]SYSTEM_ADS_CreateADForest'
       }
       #Wait for the Domain Controller to be ready

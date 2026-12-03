@@ -20,9 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `CfgAppSps` sets the Windows authentication of the Default zone to Kerberos (`SPWebAppAuthentication`,
     `WindowsAuthMethod = 'Kerberos'`) and the compilation fails on an invalid value. For a web application with
     `FormsAuth`, the Windows authentication of the same `SPWebAppAuthentication` resource follows the setting (it was
-    always NTLM). It also sets `useAppPoolCredentials` in the IIS `windowsAuthentication` section of every SharePoint
-    server (`WebConfigProperty`) so that kernel-mode authentication decrypts the tickets with the application pool
-    identity in a multi-server farm.
+    always NTLM). IIS is left to SharePoint: the kit writes no IIS or `web.config` setting.
   - New wiki section "Kerberos web applications" (`Configuration`) and a validation procedure in `Usage`
     (`setspn -L`, `setspn -X`, `klist`, browser test, going back to NTLM). The default zone only: other zones, a
     dedicated account per web application and constrained delegation are not covered.

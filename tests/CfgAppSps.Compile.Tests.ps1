@@ -148,8 +148,7 @@ BeforeDiscovery {
     '[WaitForAll]PROCESS_SpsWaitForWorkflowClients', '[SPWorkflowService]APPLICATION_SpsWorkflowService',
     '[Log]APPLICATION_SpsWorkflow_Completed', '[Registry]SYSTEM_SPSAuthServerAllowList',
     '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm',
-    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint', '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint',
-    '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
+    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint', '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
   )
   $roleGroups = @(
     @{ Group = 'master'; Allowed = @('APP1'); Ids = $master }
@@ -811,19 +810,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       Get-MofValue -Block $web -Name 'HostHeader' | Should -Be 'sharepoint.contoso.com'
     }
 
-    It 'makes IIS decrypt the Kerberos tickets with the application pool identity on every SharePoint node: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
-      $property = Get-SpsResource -Mof $script:Krb -NodeName $_ -Id '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
-      $property | Should -Not -BeNullOrEmpty
-      Get-MofValue -Block $property.Text -Name 'WebsitePath' | Should -Be 'MACHINE/WEBROOT/APPHOST'
-      Get-MofValue -Block $property.Text -Name 'Filter' | Should -Be 'system.webServer/security/authentication/windowsAuthentication'
-      Get-MofValue -Block $property.Text -Name 'PropertyName' | Should -Be 'useAppPoolCredentials'
-      Get-MofValue -Block $property.Text -Name 'Value' | Should -Be 'True'
-      Get-MofValue -Block $property.Text -Name 'Ensure' | Should -Be 'Present'
-      $property.DependsOn | Should -Contain '[SPInstallPrereqs]APPLICATION_SpsInstallPrereqs'
-    }
-
-    It 'leaves Office Online Server and the SharePoint-only resources of the farm unchanged' {
-      $script:Krb['OOS1'].Ids | Should -Not -Contain '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
+    It 'generates the four node MOFs' {
       (($script:Krb.Keys | Sort-Object) -join ',') | Should -Be 'APP1,OOS1,SCH1,WFE1'
     }
 
@@ -849,14 +836,12 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'keeps NTLM next to FBA when the web application is not opted in' {
       $auth = Get-SpsResource -Mof $script:FbaNtlm -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
       (@(Get-SpsAuthenticationMode -MofText $script:FbaNtlm['APP1'].Text -Block $auth.Text) | Sort-Object) -join ',' | Should -Be 'FBA/,WindowsAuthentication/NTLM'
-      $script:FbaNtlm['APP1'].Ids | Should -Not -Contain '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
     }
 
     It 'uses Kerberos next to FBA in one resource when the web application is opted in' {
       $auth = Get-SpsResource -Mof $script:FbaKerberos -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
       (@(Get-SpsAuthenticationMode -MofText $script:FbaKerberos['APP1'].Text -Block $auth.Text) | Sort-Object) -join ',' | Should -Be 'FBA/,WindowsAuthentication/Kerberos'
       $script:FbaKerberos['APP1'].Ids | Should -Not -Contain '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint' -Because 'SPWebAppAuthentication has one resource per web application'
-      $script:FbaKerberos['APP1'].Ids | Should -Contain '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
     }
   }
 

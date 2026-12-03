@@ -367,7 +367,6 @@ try {
       # -notin is case-insensitive: keep the canonical spelling of the accepted value.
       $spWebAppAuthentication[$spWebAppToCheck.Name] = $validWebAppAuthentications | Where-Object { $_ -eq $spWebAppAuth }
     }
-    $hasKerberosWebApp = @($spWebAppAuthentication.Values | Where-Object { $_ -eq 'Kerberos' }).Count -gt 0
 
     #For All servers
     Node $AllNodes.Nodename {
@@ -596,21 +595,6 @@ try {
         ValueType = 'String'
         ValueData = "$($ConfigurationData.NonNodeData.Drives.Logs)\$($ConfigurationData.NonNodeData.IIS.httpErrFolder)"
         Ensure    = 'Present'
-      }
-      # Kerberos web applications (#138): every web application shares the IISAPP application pool
-      # account, which owns the HTTP/<host> SPNs. With IIS kernel-mode authentication (the default) the
-      # Kerberos ticket is decrypted with the computer account of the server, which cannot work in a
-      # multi-server farm because the SPN is on a domain account. useAppPoolCredentials makes IIS
-      # decrypt it with the application pool identity instead (it needs kernel mode to stay enabled).
-      if ($hasKerberosWebApp) {
-        WebConfigProperty MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials {
-          DependsOn    = '[SPInstallPrereqs]APPLICATION_SpsInstallPrereqs'
-          WebsitePath  = 'MACHINE/WEBROOT/APPHOST'
-          Filter       = 'system.webServer/security/authentication/windowsAuthentication'
-          PropertyName = 'useAppPoolCredentials'
-          Value        = 'True'
-          Ensure       = 'Present'
-        }
       }
       #Install SharePoint Binaries
       SPInstall APPLICATION_SpsInstallSharePoint {

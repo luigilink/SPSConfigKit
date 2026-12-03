@@ -816,7 +816,7 @@ checked against each other):
 | File | Key | What it does with `Kerberos` |
 | ---- | --- | ---------------------------- |
 | `scripts/pdc/CfgAppPdc.psd1` | `NonNodeData.WebApplications[*]` (`Name`, `HostName`, `Authentication`) | `CfgAppPdc` registers the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` (`ADServicePrincipalName` of `ActiveDirectoryDsc`) on the `IISAPP` account, after the `ADUser` resource that creates it. |
-| `scripts/sps/CfgAppSps.psd1` | `NonNodeData.SharePoint.WebApplications[*].Authentication` | `CfgAppSps` sets the Windows authentication of the **Default zone** to Kerberos (`SPWebAppAuthentication`, `WindowsAuthMethod = 'Kerberos'`) and, on every SharePoint server, `useAppPoolCredentials` in IIS (see below). It does not check the SPNs. |
+| `scripts/sps/CfgAppSps.psd1` | `NonNodeData.SharePoint.WebApplications[*].Authentication` | `CfgAppSps` sets the Windows authentication of the **Default zone** to Kerberos (`SPWebAppAuthentication`, `WindowsAuthMethod = 'Kerberos'`) (SharePoint then configures IIS itself; the kit does not touch the IIS or `web.config` settings). It does not check the SPNs. |
 
 ```powershell
 # CfgAppPdc.psd1
@@ -853,13 +853,6 @@ Prerequisites and rules, checked at compile time unless stated otherwise:
 when the domain has several controllers, then apply `CfgAppSps` with `Authentication = 'Kerberos'`. A farm that applies
 Kerberos before the SPNs exist falls back to NTLM or fails the login, depending on the client. The validation
 procedure is in [Usage](Usage#optional-kerberos-web-applications).
-
-**IIS kernel-mode authentication.** IIS decrypts the Kerberos ticket in the kernel with the computer account of the
-server by default, which cannot work in a multi-server farm because the SPN is on a domain account. When at least one
-web application uses Kerberos, `CfgAppSps` sets `useAppPoolCredentials = True` in the `windowsAuthentication` section
-of `applicationHost.config` (`WebConfigProperty`, on every SharePoint server, after the SharePoint prerequisites): IIS
-then decrypts the ticket with the application pool identity and kernel mode stays enabled. It is a server-wide setting
-and is not reverted when the farm goes back to NTLM; it has no effect on NTLM.
 
 **Forms Based Authentication.** `SPWebAppAuthentication` has one resource per web application, so a web application with
 `FormsAuth = $true` keeps its single `APPLICATION_SpsWebApplicationFBA_<Name>` resource, whose Windows authentication

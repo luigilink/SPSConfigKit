@@ -287,9 +287,6 @@ Resolve-DnsName sharepoint.contoso.com -Type A
 # On the SharePoint master: the Default zone uses Kerberos (DisableKerberos is False)
 Get-SPAuthenticationProvider -WebApplication https://sharepoint.contoso.com -Zone Default | Select-Object DisableKerberos
 
-# On every SharePoint server: IIS decrypts the tickets with the application pool identity
-Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/security/authentication/windowsAuthentication' -Name useAppPoolCredentials
-
 # On a domain-joined client: purge the tickets, browse to the site with Edge, then look for the HTTP service ticket
 klist purge
 klist
@@ -298,8 +295,7 @@ klist
 `klist` must list a ticket for `HTTP/sharepoint.contoso.com`; without it the browser used NTLM. Typical causes: the
 SPN is missing, on another account or duplicated (`setspn -X`), the host name is a CNAME, the site is neither in the
 Edge `AuthServerAllowlist` nor in the Local intranet zone, or the clocks differ by more than 5 minutes. Repeated
-authentication prompts or `401` errors with a ticket point to `useAppPoolCredentials` or to an SPN on the wrong
-account. Then check the crawl, Office Online Server and the My Site host.
+authentication prompts or `401` errors with a ticket point to an SPN on the wrong account. Then check the crawl, Office Online Server and the My Site host.
 
 **Going back to NTLM.** Setting `Authentication = 'NTLM'` does not revert the zone (nothing is configured for NTLM).
 On the SharePoint master:

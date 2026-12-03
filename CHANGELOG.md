@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Check that `CfgAppSps` refuses an invalid configuration in the CI, last step (#141)
-  - `tests/CfgAppSps.Compile.Tests.ps1` now compiles sixteen invalid variants of the shipped `CfgAppSps.psd1` and
+  - `tests/CfgAppSps.Compile.Tests.ps1` now compiles seventeen invalid variants of the shipped `CfgAppSps.psd1` and
     checks that each one stops with a message naming the offending setting and leaves no node MOF: unknown SQL
     encryption level, `Mandatory` / `Strict` without a certificate host name, an Office Online Server node
     missing from `OOS.AllServers`, Workflow enabled with a missing setting or an `http` host URI without

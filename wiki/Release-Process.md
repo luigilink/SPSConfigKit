@@ -285,8 +285,8 @@ must **fail**, with a message that names the offending setting, and must leave
 | HTTPS Central Administration without the `SharePointAdminCert` certificate | the certificate name |
 | `SQL.CertificateName` that is not an `ADC.certificates` entry | the certificate name |
 | User profile sync account that is not in the `DOMAIN\user` form | `SyncAccount` and its user name |
-| My Site: web application URL matching no web application, quota larger than the content database, quota warning above the quota, maximum site count of zero, warning site count above the maximum, number of databases of zero | the setting and both values |
-| Credentials without the document encryption certificate (`PSDscAllowPlainTextPassword = $false` and no `CertificateFile` / `Thumbprint`) | compilation refused by DSC, no MOF |
+| My Site: web application URL matching no web application, host location outside the My Site web application, quota larger than the content database, quota warning above the quota, maximum site count of zero, warning site count above the maximum, number of databases of zero | the setting and the values involved |
+| Credentials without the document encryption certificate (`PSDscAllowPlainTextPassword = $false` and no `CertificateFile` / `Thumbprint`) | the DSC refusal to store passwords as plain text |
 | Missing configuration file, missing secrets file | `Missing <path>` |
 
 The data and log drive letters of the shipped file are both replaced by the

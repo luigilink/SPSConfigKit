@@ -186,12 +186,13 @@ BeforeDiscovery {
     @{ Id = 'sql-trust-cert-missing'; Title = 'a SQL trust certificate that is not an ADC certificate'; Message = "*no ADC certificate named 'MissingCert'*" }
     @{ Id = 'sync-account'; Title = 'a user profile sync account that is not in the DOMAIN\user form'; Message = "*SyncAccount 'DscPullCert' resolves to UserName 'DscPullCert'*" }
     @{ Id = 'mysite-webapp'; Title = 'a My Site web application URL that matches no web application'; Message = '*MySite.WebAppUrl (https://other.contoso.com) does not match any declared WebApplications Url*' }
+    @{ Id = 'mysite-host-mismatch'; Title = 'a My Site host location outside the My Site web application'; Message = '*MySite.WebAppUrl (https://sharepoint.contoso.com) is not the web application that hosts the My Site host location (https://other.contoso.com)*' }
     @{ Id = 'mysite-quota-max'; Title = 'a My Site quota larger than the content database'; Message = '*QuotaMaxMB (2048 MB) exceeds MaxDBSizeGB (1 GB)*' }
     @{ Id = 'mysite-quota-warning'; Title = 'a My Site quota warning above the quota'; Message = '*QuotaWarningMB (4096 MB) exceeds QuotaMaxMB (2048 MB)*' }
     @{ Id = 'mysite-site-max'; Title = 'a My Site maximum site count of zero'; Message = '*MySite.MaximumSiteCount must be a positive value*' }
     @{ Id = 'mysite-site-warning'; Title = 'a My Site warning site count above the maximum'; Message = '*WarningSiteCount (20) exceeds MaximumSiteCount (10)*' }
     @{ Id = 'mysite-databases'; Title = 'a My Site number of databases of zero'; Message = '*NumberOfDatabases (0) must be a positive value*' }
-    @{ Id = 'no-encryption-certificate'; Title = 'credentials without the document encryption certificate'; Message = '*' }
+    @{ Id = 'no-encryption-certificate'; Title = 'credentials without the document encryption certificate'; Message = '*encrypted passwords as plain text*' }
   )
 }
 
@@ -256,9 +257,16 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     # Compiles an invalid variant: whether it threw, the message, and the node MOFs left behind.
     function Invoke-SpsFailure {
       param([string] $Name, [scriptblock] $Transform)
-      $result = @{ Threw = $false; Message = '' }
-      try { [void](Invoke-SpsCompile -Name $Name -Transform $Transform) }
-      catch { $result.Threw = $true; $result.Message = $_.Exception.Message }
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name -Transform $Transform
+      $result = @{ Threw = $false }
+      # DSC may report the real message as a non-terminating error before its generic terminating one.
+      $messages = New-Object System.Collections.Generic.List[string]
+      try {
+        Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name 2>&1 |
+          ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $messages.Add($_.Exception.Message) } }
+      }
+      catch { $result.Threw = $true; $messages.Add($_.Exception.Message) }
+      $result.Message = $messages -join "`n"
       $result.MofCount = @(Get-ChildItem -Path (Join-Path $script:Env.Work ('MOF-' + $Name)) -Filter '*.mof' -ErrorAction SilentlyContinue).Count
       return [pscustomobject]$result
     }
@@ -281,6 +289,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       'sql-trust-cert-missing'   = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*CertificateName[ \t]*=[ \t]*)'SQLServerCert'" "{G1}'MissingCert'" }
       'sync-account'             = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*SyncAccount[ \t]*=[ \t]*)'ADSYNC'" "{G1}'DscPullCert'" }
       'mysite-webapp'            = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*WebAppUrl[ \t]*=[ \t]*)'https://sharepoint.contoso.com'" "{G1}'https://other.contoso.com'" }
+      'mysite-host-mismatch'     = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*MySiteHostLocation[ \t]*=[ \t]*)'https://sharepoint.contoso.com'" "{G1}'https://other.contoso.com'" }
       'mysite-quota-max'         = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*MaxDBSizeGB[ \t]*=[ \t]*)100\b' '{G1}1' }
       'mysite-quota-warning'     = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*QuotaWarningMB[ \t]*=[ \t]*)1843\b' '{G1}4096' }
       'mysite-site-max'          = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*)#[ \t]*MaximumSiteCount[ \t]*=[ \t]*50[ \t]*$' '{G1}MaximumSiteCount = 0' }
@@ -290,7 +299,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
         Edit-Text $Text '(?m)^([ \t]*)#[ \t]*WarningSiteCount[ \t]*=[ \t]*45[ \t]*$' '{G1}WarningSiteCount = 20'
       }
       'mysite-databases'         = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*)#[ \t]*NumberOfDatabases[ \t]*=[ \t]*10[ \t]*$' '{G1}NumberOfDatabases = 0' }
-      'no-encryption-certificate' = { param([string] $Text) $Text -replace '(?m)^[ \t]*(CertificateFile|Thumbprint)[ \t]*=.*\n', '' }
+      'no-encryption-certificate' = { param([string] $Text) Edit-Text $Text '(?m)^[ \t]*(CertificateFile|Thumbprint)[ \t]*=.*\r?\n' '' }
     }
 
     # The text of a node block of the psd1 ("@{ NodeName = '<name>' ... }" at the node indentation) is removed.
@@ -726,16 +735,20 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
 
     It 'fails when the configuration file is missing' {
       $missing = Join-Path $script:Env.Work 'missing-config.psd1'
-      { & $script:ConfigScript -inputFile $missing -secretsFile $script:Env.SecretsPath -OutputPath (Join-Path $script:Env.Work 'MOF-missing-config') *>$null } |
+      $out = Join-Path $script:Env.Work 'MOF-missing-config'
+      { & $script:ConfigScript -inputFile $missing -secretsFile $script:Env.SecretsPath -OutputPath $out *>$null } |
         Should -Throw -ExpectedMessage 'Missing *missing-config.psd1'
+      $out | Should -Not -Exist
     }
 
     It 'fails when the secrets file is missing' {
-      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name 'missing-secrets'
-      $missing = Join-Path $script:Env.Work 'missing-secrets.psd1'
-      $configFile | Should -Not -Be $missing
-      { & $script:ConfigScript -inputFile $configFile -secretsFile $missing -OutputPath (Join-Path $script:Env.Work 'MOF-missing-secrets') *>$null } |
-        Should -Throw -ExpectedMessage 'Missing *missing-secrets.psd1'
+      $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name 'config-for-missing-secrets'
+      $missing = Join-Path $script:Env.Work 'no-such-secrets.psd1'
+      $missing | Should -Not -Exist
+      $out = Join-Path $script:Env.Work 'MOF-missing-secrets'
+      { & $script:ConfigScript -inputFile $configFile -secretsFile $missing -OutputPath $out *>$null } |
+        Should -Throw -ExpectedMessage 'Missing *no-such-secrets.psd1'
+      $out | Should -Not -Exist
     }
   }
 }

@@ -83,12 +83,25 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
       [void](Get-DscCertificate)
     }
 
-    $script:SeenThumbprint = New-Object System.Collections.Generic.List[string]
+    # The machine key file of a certificate. Initialize-DscEncryption.ps1 removes the certificate it rotates out
+    # without its key, so every certificate is recorded as soon as it is seen and its key file removed in AfterAll.
+    $script:SeenKeyFile = New-Object System.Collections.Generic.List[string]
+    function Register-KeyFile {
+      param($Certificate)
+      $name = $null
+      try { $name = $Certificate.PrivateKey.CspKeyContainerInfo.UniqueKeyContainerName } catch { $name = $null }
+      if (-not $name) {
+        try { $name = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate).Key.UniqueName } catch { $name = $null }
+      }
+      if (-not $name) { return }
+      foreach ($folder in 'Microsoft\Crypto\RSA\MachineKeys', 'Microsoft\Crypto\Keys') {
+        $path = Join-Path (Join-Path $env:ProgramData $folder) $name
+        if ((Test-Path -LiteralPath $path) -and -not $script:SeenKeyFile.Contains($path)) { $script:SeenKeyFile.Add($path) }
+      }
+    }
     function Get-DscCertificate {
       $certificates = @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq ('CN=' + $script:Subject) })
-      foreach ($certificate in $certificates) {
-        if (-not $script:SeenThumbprint.Contains($certificate.Thumbprint)) { $script:SeenThumbprint.Add($certificate.Thumbprint) }
-      }
+      foreach ($certificate in $certificates) { Register-KeyFile -Certificate $certificate }
       return $certificates
     }
 
@@ -116,9 +129,12 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
     # -DeleteKey: removing the certificate alone would leave its private key on the machine.
     if ($script:Subject) {
       foreach ($certificate in @(Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq ('CN=' + $script:Subject) })) {
+        Register-KeyFile -Certificate $certificate
         Remove-Item -LiteralPath ('Cert:\LocalMachine\My\' + $certificate.Thumbprint) -DeleteKey -Force -ErrorAction SilentlyContinue
       }
     }
+    # The key of a certificate that the script rotated out of the store (removed without -DeleteKey).
+    foreach ($path in $script:SeenKeyFile) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
     if ($script:Work -and (Test-Path -LiteralPath $script:Work)) {
       Remove-Item -LiteralPath $script:Work -Recurse -Force -ErrorAction SilentlyContinue
     }

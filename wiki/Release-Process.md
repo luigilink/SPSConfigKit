@@ -229,7 +229,10 @@ silently):
   scripts folder (the script patches every `Cfg*.psd1` next to its own folder,
   so the shipped files are never touched, which the test checks by hash). The
   certificate has a unique subject and is removed from `Cert:\LocalMachine\My`
-  at the end. First run: one certificate with its private key and the
+  at the end, with its private key, including the key of the certificate that
+  `-Force` rotated out (the script removes that certificate without its key, so
+  the test records every key file it sees and deletes them even when a test
+  fails). First run: one certificate with its private key and the
   document-encryption usage, a `.cer` and a `.pfx` of the same key pair, the
   wildcard `*` block of each copy patched (`PSDscAllowPlainTextPassword = $false`,
   `CertificateFile`, `Thumbprint`), the nodes kept and a `.bak` of each original.

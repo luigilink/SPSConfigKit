@@ -124,6 +124,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     no longer depends on each contributor's `core.autocrlf`. `CfgAppPull.ps1` and `CfgAppPull.psd1`, the only two
     files committed with CRLF, are renormalized: only their line endings change, not their content.
 
+- Lighten `RELEASE-NOTES.md` in the release process and rely on `CHANGELOG.md` (#149)
+  - Step 2 of `wiki/Release-Process.md` no longer asks to copy the released `CHANGELOG.md` section into
+    `RELEASE-NOTES.md`, which is the body of the GitHub Release. It keeps a short summary, any upgrade note that
+    needs attention and the `## Changelog` pointer, and `CHANGELOG.md` stays the single source of truth.
+    The pointer must be an absolute URL, ideally pinned to the release tag, because a relative link does not
+    resolve from a GitHub Release body. The introduction of the page is updated accordingly. Documentation only:
+    the release workflow and the rest of the process are unchanged.
+
 ### Fixed
 
 - Make the Edge policy GPO of `CfgAppPdc` wait for the domain controller (#131)

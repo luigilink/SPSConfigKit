@@ -2,8 +2,10 @@
 
 This page documents how to ship a new version of SPSConfigKit. SPSConfigKit is a
 script kit with **no in-repo version field** — a release is defined entirely by a
-`v*` git tag, the `CHANGELOG.md` entry and `RELEASE-NOTES.md`. Pushing the tag
-triggers the GitHub release workflow (`.github/workflows/release.yml`).
+`v*` git tag, the detailed `CHANGELOG.md` entry and a short release summary in
+`RELEASE-NOTES.md`. `CHANGELOG.md` is the single source of truth for the detailed
+list of changes. Pushing the tag triggers the GitHub release workflow
+(`.github/workflows/release.yml`).
 
 ## Versioning policy
 
@@ -39,9 +41,27 @@ PRs have somewhere to write to:
 ### 2. Replace `RELEASE-NOTES.md`
 
 `RELEASE-NOTES.md` is used **verbatim** as the body of the GitHub Release. It
-must contain **only the section of the version being released** (no
-`[Unreleased]` header, no stacked history) plus the trailing `## Changelog`
-pointer.
+must stay light: a short summary of the version being released (a few lines),
+plus any upgrade note that really needs attention and the trailing
+`## Changelog` pointer. Do not copy the detailed Added / Changed / Fixed lists
+from `CHANGELOG.md`, include an `[Unreleased]` header or stack release history.
+
+Use an **absolute URL** for the changelog pointer: a relative link does not
+resolve correctly from a GitHub Release body. Prefer a link pinned to the tag
+being released, and update the version and tag in this example for each release:
+
+```markdown
+# SPSConfigKit - Release Notes
+
+## [1.8.0] - 2026-MM-DD
+
+A short summary of the main changes in this release.
+
+## Changelog
+
+See the [change log](https://github.com/luigilink/SPSConfigKit/blob/v1.8.0/CHANGELOG.md)
+for the full list of changes.
+```
 
 ### 3. Validate
 

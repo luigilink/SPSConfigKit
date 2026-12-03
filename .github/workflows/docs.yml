@@ -1,0 +1,35 @@
+# SPSConfigKit CI Docs workflow: builds and checks the offline HTML documentation on pull requests.
+
+name: SPSConfigKit CI Docs
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'wiki/**'
+      - '.github/offline-docs/**'
+      - '.github/scripts/*-offline-docs.*'
+      - '.github/workflows/docs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-docs:
+    name: Build offline documentation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install pandoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc
+
+      - name: Build offline documentation
+        run: .github/scripts/build-offline-docs.sh scripts/docs "${{ github.sha }}"
+
+      - name: Check links and network dependencies
+        run: python3 .github/scripts/check-offline-docs.py scripts/docs wiki

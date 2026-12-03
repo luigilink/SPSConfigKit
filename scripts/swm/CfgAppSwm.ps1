@@ -273,6 +273,9 @@ try {
     }
   }
 
+  # Resource blocks shared by every configuration (scripts/common), dot-sourced inside the Node block.
+  $systemFirewallResources = Join-Path -Path (Join-Path -Path (Split-Path -Path $scriptBasePath -Parent) -ChildPath 'common') -ChildPath 'SystemFirewall.Resources.ps1'
+
   Configuration CfgAppSwm {
     # NOTE: Module versions below MUST stay in sync with
     #       scripts/init/Initialize-DscNode.psd1 (Modules table).
@@ -314,18 +317,9 @@ try {
         StartupType = 'Disabled'
         State       = 'Stopped'
       }
-      #Enable Windows Firewall File And Printer Sharing
-      Script SYSTEM_EnableFileAndPrinterSharing {
-        GetScript  = { }
-        TestScript = { return $null -ne (Get-NetFirewallRule -DisplayGroup 'File And Printer Sharing' -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.Profile -eq 'Domain' }) }
-        SetScript  = { Set-NetFirewallRule -DisplayGroup 'File And Printer Sharing' -Enabled True -Profile Domain }
-      }
-      #Enable Windows Firewall Remote Event Log Management
-      Script SYSTEM_EnableRemoteEventLogManagement {
-        GetScript  = { }
-        TestScript = { return $null -ne (Get-NetFirewallRule -DisplayGroup 'Remote Event Log Management' -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.Profile -eq 'Any' }) }
-        SetScript  = { Set-NetFirewallRule -DisplayGroup 'Remote Event Log Management' -Enabled True -Profile Any }
-      }
+      #Enable Windows Firewall File And Printer Sharing and Remote Event Log Management
+      #(Firewall resources SYSTEM_FileAndPrinterSharing_* and SYSTEM_RemoteEventLogManagement_*, defined once in scripts/common)
+      . $systemFirewallResources
     }
 
     #For all servers with the SharePoint Workflow Manager role

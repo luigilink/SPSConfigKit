@@ -55,7 +55,8 @@
     # creation binds them and otherwise fails with "The server did not respond").
     # Name is the host label (the domain is appended); IPAddress is the target
     # (WFE/VIP for the web app, the OOS server for Office Online). Omit or leave
-    # empty to publish no records.
+    # empty to publish no records. Each record is a DnsRecordA resource (DnsServerDsc):
+    # changing an IPAddress adds the new A record; remove the old one by hand.
     DnsRecords = @(
       @{ Name = 'sharepoint'         ; IPAddress = '10.1.1.27' }
       @{ Name = 'sharepoint-admin'   ; IPAddress = '10.1.1.21' }

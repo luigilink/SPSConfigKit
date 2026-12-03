@@ -211,6 +211,9 @@ try {
     }
   }
 
+  # Resource blocks shared by every configuration (scripts/common), dot-sourced inside the Node block.
+  $systemFirewallResources = Join-Path -Path (Join-Path -Path (Split-Path -Path $scriptBasePath -Parent) -ChildPath 'common') -ChildPath 'SystemFirewall.Resources.ps1'
+
   Configuration CfgAppPull {
     # NOTE: Module versions below MUST stay in sync with
     #       scripts/init/Initialize-DscNode.psd1 (Modules table).
@@ -251,18 +254,9 @@ try {
         StartupType = 'Disabled'
         State       = 'Stopped'
       }
-      #Enable Windows Firewall File And Printer Sharing
-      Script SYSTEM_EnableFileAndPrinterSharing {
-        GetScript  = { }
-        TestScript = { return $null -ne (Get-NetFirewallRule -DisplayGroup 'File And Printer Sharing' -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.Profile -eq 'Domain' }) }
-        SetScript  = { Set-NetFirewallRule -DisplayGroup 'File And Printer Sharing' -Enabled True -Profile Domain }
-      }
-      #Enable Windows Firewall Remote Event Log Management
-      Script SYSTEM_EnableRemoteEventLogManagement {
-        GetScript  = { }
-        TestScript = { return $null -ne (Get-NetFirewallRule -DisplayGroup 'Remote Event Log Management' -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.Profile -eq 'Any' }) }
-        SetScript  = { Set-NetFirewallRule -DisplayGroup 'Remote Event Log Management' -Enabled True -Profile Any }
-      }
+      #Enable Windows Firewall File And Printer Sharing and Remote Event Log Management
+      #(Firewall resources SYSTEM_FileAndPrinterSharing_* and SYSTEM_RemoteEventLogManagement_*, defined once in scripts/common)
+      . $systemFirewallResources
     }
 
     #For All DSC Pull servers
@@ -477,18 +471,23 @@ try {
       else {
         @('Authenticated Users')
       }
-      $spReadAccessLiteral = "'" + ($spReadAccess -join "','") + "'"
+      # SmbShare compares these names with the fully qualified account names reported by
+      # Get-SmbShareAccess; a bare 'Authenticated Users' would never match and drift on every pass.
+      $spReadAccess = @($spReadAccess | ForEach-Object { if ($_ -eq 'Authenticated Users') { 'NT AUTHORITY\Authenticated Users' } else { $_ } })
 
       File PULLSERVER_SoftwarePackagesFolder {
         Ensure          = 'Present'
         Type            = 'Directory'
         DestinationPath = $spSharePath
       }
-      Script PULLSERVER_SoftwarePackagesShare {
+      SmbShare PULLSERVER_SoftwarePackagesShare {
         DependsOn  = '[File]PULLSERVER_SoftwarePackagesFolder'
-        GetScript  = "@{ Result = (Get-SmbShare -Name '$spShareName' -ErrorAction SilentlyContinue).Path }"
-        TestScript = "`$s = Get-SmbShare -Name '$spShareName' -ErrorAction SilentlyContinue; (`$null -ne `$s) -and (`$s.Path -eq '$spSharePath')"
-        SetScript  = "`$s = Get-SmbShare -Name '$spShareName' -ErrorAction SilentlyContinue; if (`$s -and `$s.Path -ne '$spSharePath') { Remove-SmbShare -Name '$spShareName' -Force }; if (-not (Get-SmbShare -Name '$spShareName' -ErrorAction SilentlyContinue)) { New-SmbShare -Name '$spShareName' -Path '$spSharePath' -FullAccess 'BUILTIN\Administrators' -ReadAccess $spReadAccessLiteral | Out-Null }"
+        Name       = $spShareName
+        Path       = $spSharePath
+        FullAccess = 'BUILTIN\Administrators'
+        ReadAccess = $spReadAccess
+        Ensure     = 'Present'
+        Force      = $true
       }
     }
   }

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Remove duplicated and replaceable `Script` DSC resources (#145)
+  - `SYSTEM_EnableFileAndPrinterSharing` and `SYSTEM_EnableRemoteEventLogManagement` were copied identically in
+    `CfgAppPdc`, `CfgAppPull`, `CfgAppSps`, `CfgAppSql` and `CfgAppSwm`. They are replaced by `Firewall` resources
+    from `NetworkingDsc` (already pinned; now also imported by `CfgAppPdc`), one per built-in rule (16 rules of
+    *File and Printer Sharing* on the `Domain` profile, 3 of *Remote Event Log Management* on `Any`, names taken from
+    `Get-NetFirewallRule -DisplayGroup` on a Windows Server), declared once in `scripts/common/SystemFirewall.Resources.ps1`
+    and dot-sourced by each configuration at the same place of its "For All servers" Node block. The resource ids
+    change to `SYSTEM_FileAndPrinterSharing_<rule>` and `SYSTEM_RemoteEventLogManagement_<rule>`. Unlike the former
+    `Set-NetFirewallRule -DisplayGroup`, `Firewall` would create a rule missing from the OS as an unrestricted allow rule, so a
+    single `Script` check, `SYSTEM_FirewallBuiltInRulesCheck`, makes the apply fail (and skips the firewall resources,
+    which depend on it) when one of the 19 built-in rules is not found on the node.
+  - `SYSTEM_ADS_DnsRecord_*` (`CfgAppPdc`) use `DnsRecordA` from the new pinned module `DnsServerDsc` 3.0.3 instead of
+    interpolated `Script` strings. Unlike the former remove-then-add script, a changed `IPAddress` adds the new A
+    record and leaves the old one in place (remove it by hand).
+  - `PULLSERVER_SoftwarePackagesShare` (`CfgAppPull`) uses `SmbShare` from `ComputerManagementDsc` (already pinned)
+    with the same name, path and permissions (`BUILTIN\Administrators` full access, read access from
+    `SoftwarePackagesShare.ReadAccess`, `Authenticated Users` by default); a share whose path differs is recreated
+    (`Force`).
+  - `DnsServerDsc` is added to `scripts/init/Initialize-DscNode.psd1`, the `Import-DscResource` lines of `CfgAppPdc.ps1`
+    and the wiki list of required modules; the compilation tests follow the new resource types. The replacements are
+    only validated by compilation, not by an apply on a node.
+  - Left unchanged on purpose: `SYSTEM_DnsServerAddress_SetDNS`, `ConfigureEdgePolicies`,
+    `PullServer_WcfMaxMessageSize`, `SWMInstallServiceFabric` and the SWM / Central Administration scripts.
+
 - Make the reboot handling of the PDC easier to tune and to diagnose (#101)
   - `CfgAppPdc.psd1` has a new optional block `NonNodeData.ADS.PendingReboot` (`SkipPendingFileRename`,
     `SkipWindowsUpdate`) that sets which reboot sources the `PendingReboot` resource

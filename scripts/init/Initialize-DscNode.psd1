@@ -45,6 +45,7 @@
         @{ Name = 'ActiveDirectoryCSDsc';         Version = '5.0.0'    }
         @{ Name = 'CertificateDsc';               Version = '6.0.0'    }
         @{ Name = 'ComputerManagementDsc';        Version = '10.0.0'   }
+        @{ Name = 'DnsServerDsc';                 Version = '3.0.3'    }
         @{ Name = 'NetworkingDsc';                Version = '9.1.0'    }
         @{ Name = 'OfficeOnlineServerDsc';        Version = '1.5.0'    }
         @{ Name = 'PSDscResources';               Version = '2.12.0.0' }

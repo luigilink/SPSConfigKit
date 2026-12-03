@@ -352,6 +352,23 @@ try {
       }
     }
 
+    # Authentication of the Default zone of each web application (#138). Opt-in per web application
+    # with WebApplications[*].Authentication = 'NTLM' | 'Kerberos'; NTLM is the default (omitted or empty)
+    # so an existing farm keeps its behaviour. Kerberos needs the HTTP/<host> SPNs on the IISAPP account:
+    # CfgAppPdc registers them (it is the only configuration that does, nothing is checked here).
+    $validWebAppAuthentications = @('NTLM', 'Kerberos')
+    $spWebAppAuthentication = @{}
+    foreach ($spWebAppToCheck in @($ConfigurationData.NonNodeData.SharePoint.WebApplications)) {
+      if ($null -eq $spWebAppToCheck) { continue }
+      $spWebAppAuth = if ([string]::IsNullOrWhiteSpace($spWebAppToCheck.Authentication)) { 'NTLM' } else { "$($spWebAppToCheck.Authentication)".Trim() }
+      if ($spWebAppAuth -notin $validWebAppAuthentications) {
+        throw ("NonNodeData.SharePoint.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: {2}." -f $spWebAppToCheck.Name, $spWebAppAuth, ($validWebAppAuthentications -join ', '))
+      }
+      # -notin is case-insensitive: keep the canonical spelling of the accepted value.
+      $spWebAppAuthentication[$spWebAppToCheck.Name] = $validWebAppAuthentications | Where-Object { $_ -eq $spWebAppAuth }
+    }
+    $hasKerberosWebApp = @($spWebAppAuthentication.Values | Where-Object { $_ -eq 'Kerberos' }).Count -gt 0
+
     #For All servers
     Node $AllNodes.Nodename {
       #Set the Local Configuration Manager
@@ -579,6 +596,21 @@ try {
         ValueType = 'String'
         ValueData = "$($ConfigurationData.NonNodeData.Drives.Logs)\$($ConfigurationData.NonNodeData.IIS.httpErrFolder)"
         Ensure    = 'Present'
+      }
+      # Kerberos web applications (#138): every web application shares the IISAPP application pool
+      # account, which owns the HTTP/<host> SPNs. With IIS kernel-mode authentication (the default) the
+      # Kerberos ticket is decrypted with the computer account of the server, which cannot work in a
+      # multi-server farm because the SPN is on a domain account. useAppPoolCredentials makes IIS
+      # decrypt it with the application pool identity instead (it needs kernel mode to stay enabled).
+      if ($hasKerberosWebApp) {
+        WebConfigProperty MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials {
+          DependsOn    = '[SPInstallPrereqs]APPLICATION_SpsInstallPrereqs'
+          WebsitePath  = 'MACHINE/WEBROOT/APPHOST'
+          Filter       = 'system.webServer/security/authentication/windowsAuthentication'
+          PropertyName = 'useAppPoolCredentials'
+          Value        = 'True'
+          Ensure       = 'Present'
+        }
       }
       #Install SharePoint Binaries
       SPInstall APPLICATION_SpsInstallSharePoint {
@@ -1113,6 +1145,12 @@ try {
             )
           )
         }
+        # Default zone authentication of the web application. Forms Based Authentication (FormsAuth) and
+        # Kerberos (Authentication = 'Kerberos') both need SPWebAppAuthentication, which has one resource
+        # per web application: when both are set, the Windows authentication of the FBA zone is Kerberos.
+        # Without either, the web application keeps the NTLM claims authentication created with it.
+        $spWebAppKerberos = ($spWebAppAuthentication[$spWebApp.Name] -eq 'Kerberos')
+        $spWebAppWindowsAuthMethod = if ($spWebAppKerberos) { 'Kerberos' } else { 'NTLM' }
         # If Forms Based Authentication is enabled for the web application, configure it
         if ($spWebApp.FormsAuth) {
           SPWebAppAuthentication "APPLICATION_SpsWebApplicationFBA_$($spWebApp.Name)" {
@@ -1127,7 +1165,22 @@ try {
               }
               MSFT_SPWebAppAuthenticationMode {
                 AuthenticationMethod = 'WindowsAuthentication'
-                WindowsAuthMethod    = 'NTLM'
+                WindowsAuthMethod    = $spWebAppWindowsAuthMethod
+              }
+            )
+          }
+        }
+        elseif ($spWebAppKerberos) {
+          # Windows authentication of the Default zone with Kerberos instead of NTLM. The SPNs are
+          # registered by CfgAppPdc on the IISAPP account, not checked here (see wiki/Configuration.md).
+          SPWebAppAuthentication "APPLICATION_SpsWebApplicationKerberos_$($spWebApp.Name)" {
+            DependsOn            = "[SPWebApplication]APPLICATION_SpsWebApplication_$($spWebApp.Name)"
+            PsDscRunAsCredential = $SETUP
+            WebAppUrl            = "$($spWebApp.Url)"
+            Default              = @(
+              MSFT_SPWebAppAuthenticationMode {
+                AuthenticationMethod = 'WindowsAuthentication'
+                WindowsAuthMethod    = 'Kerberos'
               }
             )
           }

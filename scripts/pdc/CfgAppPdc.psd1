@@ -63,6 +63,17 @@
       @{ Name = 'sharepoint-workflow'; IPAddress = '10.1.1.41' }
       @{ Name = 'oosweb'             ; IPAddress = '10.1.1.31' }
     )
+    # SharePoint web applications and their Default zone authentication, mirroring WebApplications of
+    # CfgAppSps.psd1 (same Name and Authentication; HostName is its HostHeader). Authentication is 'NTLM' (the
+    # default when omitted: nothing is created) or 'Kerberos'. For each Kerberos web application this
+    # configuration registers the SPNs HTTP/<host> and HTTP/<host>.<domain> on the SharePoint application pool
+    # account (IISAPP in Secrets.psd1, shared by every web application) with ADServicePrincipalName, after the
+    # account is created. HostName must be '<host>.<DomainName>' and have an A record in DnsRecords above (a
+    # CNAME does not work with Kerberos). An SPN registered on another account is moved to IISAPP.
+    # See wiki/Configuration.md (Kerberos web applications).
+    WebApplications = @(
+      @{ Name = 'SharePoint'; HostName = 'sharepoint.contoso.com'; Authentication = 'NTLM' }
+    )
     ADC        = @{
       certificates = @(
         @{

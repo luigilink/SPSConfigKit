@@ -140,14 +140,16 @@ BeforeDiscovery {
     '[OfficeOnlineServerInstallLanguagePack]APPLICATION_OOSInstallLP', '[OfficeOnlineServerProductUpdate]APPLICATION_OOSInstallCU',
     '[PfxImport]APPLICATION_OOSCertificateImport', '[OfficeOnlineServerFarm]APPLICATION_CreateWACFarm'
   )
-  # Disabled in the shipped file (Workflow Manager, Edge allowlist), not used by the shipped farm (secondary search
-  # nodes, OOS join): no node may contain them.
+  # Disabled in the shipped file (Workflow Manager, Edge allowlist, Kerberos and forms authentication of the web
+  # application), not used by the shipped farm (secondary search nodes, OOS join): no node may contain them.
   $absentEverywhere = @(
     '[File]APPLICATION_SpsWorkflowClientGetSources', '[MsiPackage]APPLICATION_SpsWorkflowClientInstall',
     '[Log]APPLICATION_SpsWorkflowClient_Completed', '[WaitForAll]PROCESS_SpsWaitForWorkflowManagerFarm',
     '[WaitForAll]PROCESS_SpsWaitForWorkflowClients', '[SPWorkflowService]APPLICATION_SpsWorkflowService',
     '[Log]APPLICATION_SpsWorkflow_Completed', '[Registry]SYSTEM_SPSAuthServerAllowList',
-    '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm'
+    '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin', '[OfficeOnlineServerMachine]APPLICATION_JoinWACFarm',
+    '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint', '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint',
+    '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
   )
   $roleGroups = @(
     @{ Group = 'master'; Allowed = @('APP1'); Ids = $master }
@@ -196,6 +198,7 @@ BeforeDiscovery {
     @{ Id = 'mysite-site-warning'; Title = 'a My Site warning site count above the maximum'; Message = '*WarningSiteCount (20) exceeds MaximumSiteCount (10)*' }
     @{ Id = 'mysite-databases'; Title = 'a My Site number of databases of zero'; Message = '*NumberOfDatabases (0) must be a positive value*' }
     @{ Id = 'no-encryption-certificate'; Title = 'credentials without the document encryption certificate'; Message = '*encrypted passwords as plain text*' }
+    @{ Id = 'webapp-auth-invalid'; Title = 'an unknown web application authentication'; Message = "*WebApplications 'SharePoint': Authentication 'Negotiate' is invalid*NTLM, Kerberos*" }
   )
 }
 
@@ -249,6 +252,18 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     function Get-SpsResource {
       param($Mof, [string] $NodeName, [string] $Id)
       return ($Mof[$NodeName].Resources | Where-Object { $_.Id -eq $Id })
+    }
+
+    # The authentication modes of an SPWebAppAuthentication block as 'AuthenticationMethod/WindowsAuthMethod',
+    # read from its embedded MSFT_SPWebAppAuthenticationMode instances.
+    function Get-SpsAuthenticationMode {
+      param([string] $MofText, [string] $Block)
+      foreach ($reference in @([regex]::Matches($Block, '\$(MSFT_SPWebAppAuthenticationMode\w+)'))) {
+        $body = [regex]::Match($MofText, '(?s)instance of MSFT_SPWebAppAuthenticationMode as \$' + [regex]::Escape($reference.Groups[1].Value) + '\s*\{(?<body>.*?)\};').Groups['body'].Value
+        $method = [regex]::Match($body, 'AuthenticationMethod\s*=\s*"(?<v>[^"]*)"').Groups['v'].Value
+        $windowsMethod = [regex]::Match($body, 'WindowsAuthMethod\s*=\s*"(?<v>[^"]*)"').Groups['v'].Value
+        '{0}/{1}' -f $method, $windowsMethod
+      }
     }
 
     # Enables the Workflow block of the shipped psd1.
@@ -312,6 +327,7 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       }
       'mysite-databases'         = { param([string] $Text) Edit-Text $Text '(?m)^([ \t]*)#[ \t]*NumberOfDatabases[ \t]*=[ \t]*10[ \t]*$' '{G1}NumberOfDatabases = 0' }
       'no-encryption-certificate' = { param([string] $Text) Edit-Text $Text '(?m)^[ \t]*(CertificateFile|Thumbprint)[ \t]*=.*\r?\n' '' }
+      'webapp-auth-invalid'      = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'NTLM'" "{G1}'Negotiate'" }
     }
 
     # The text of a node block of the psd1 ("@{ NodeName = '<name>' ... }" at the node indentation) is removed.
@@ -766,6 +782,81 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
     It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
       $dangling = @(Get-DanglingDependsOn -Resource $script:Opt[$_].Resources)
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'Kerberos web application (#138)' {
+    BeforeAll {
+      $folder = Invoke-SpsCompile -Name 'kerberos' -Transform {
+        param([string] $Text)
+        Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'NTLM'" "{G1}'Kerberos'"
+      }
+      $script:Krb = Read-SpsMof -Folder $folder
+    }
+
+    It 'configures the Windows authentication of the Default zone with Kerberos after the web application is created' {
+      $auth = Get-SpsResource -Mof $script:Krb -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint'
+      $auth | Should -Not -BeNullOrEmpty
+      Get-MofValue -Block $auth.Text -Name 'WebAppUrl' | Should -Be 'https://sharepoint.contoso.com'
+      $auth.DependsOn | Should -Contain '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint'
+      @(Get-SpsAuthenticationMode -MofText $script:Krb['APP1'].Text -Block $auth.Text) | Should -Be @('WindowsAuthentication/Kerberos')
+      $script:Krb['APP1'].Ids | Should -Not -Contain '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
+    }
+
+    It 'keeps the shared application pool account and the certificate (SNI) binding of the web application' {
+      $web = (Get-SpsResource -Mof $script:Krb -NodeName 'APP1' -Id '[SPWebApplication]APPLICATION_SpsWebApplication_SharePoint').Text
+      Get-MofValue -Block $web -Name 'ApplicationPoolAccount' | Should -Be 'CONTOSO\svcspsiisapp'
+      Get-MofValue -Block $web -Name 'CertificateThumbprint' | Should -Be $script:Env.Thumbprint['SharePoint']
+      Get-MofValue -Block $web -Name 'UseServerNameIndication' | Should -Be 'True'
+      Get-MofValue -Block $web -Name 'HostHeader' | Should -Be 'sharepoint.contoso.com'
+    }
+
+    It 'makes IIS decrypt the Kerberos tickets with the application pool identity on every SharePoint node: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
+      $property = Get-SpsResource -Mof $script:Krb -NodeName $_ -Id '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
+      $property | Should -Not -BeNullOrEmpty
+      Get-MofValue -Block $property.Text -Name 'WebsitePath' | Should -Be 'MACHINE/WEBROOT/APPHOST'
+      Get-MofValue -Block $property.Text -Name 'Filter' | Should -Be 'system.webServer/security/authentication/windowsAuthentication'
+      Get-MofValue -Block $property.Text -Name 'PropertyName' | Should -Be 'useAppPoolCredentials'
+      Get-MofValue -Block $property.Text -Name 'Value' | Should -Be 'True'
+      Get-MofValue -Block $property.Text -Name 'Ensure' | Should -Be 'Present'
+      $property.DependsOn | Should -Contain '[SPInstallPrereqs]APPLICATION_SpsInstallPrereqs'
+    }
+
+    It 'leaves Office Online Server and the SharePoint-only resources of the farm unchanged' {
+      $script:Krb['OOS1'].Ids | Should -Not -Contain '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
+      (($script:Krb.Keys | Sort-Object) -join ',') | Should -Be 'APP1,OOS1,SCH1,WFE1'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:Krb[$_].Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'Forms Based Authentication follows the Windows authentication of the web application (#138)' {
+    BeforeAll {
+      $script:FbaNtlm = Read-SpsMof -Folder (Invoke-SpsCompile -Name 'fba-ntlm' -Transform {
+          param([string] $Text)
+          Edit-Text $Text "(?m)^([ \t]*)(?=Authentication[ \t]*=[ \t]*'NTLM')" ('{G1}FormsAuth = $true' + "`n" + '{G1}')
+        })
+      $script:FbaKerberos = Read-SpsMof -Folder (Invoke-SpsCompile -Name 'fba-kerberos' -Transform {
+          param([string] $Text)
+          $Text = Edit-Text $Text "(?m)^([ \t]*)(?=Authentication[ \t]*=[ \t]*'NTLM')" ('{G1}FormsAuth = $true' + "`n" + '{G1}')
+          Edit-Text $Text "(?m)^([ \t]*Authentication[ \t]*=[ \t]*)'NTLM'" "{G1}'Kerberos'"
+        })
+    }
+
+    It 'keeps NTLM next to FBA when the web application is not opted in' {
+      $auth = Get-SpsResource -Mof $script:FbaNtlm -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
+      (@(Get-SpsAuthenticationMode -MofText $script:FbaNtlm['APP1'].Text -Block $auth.Text) | Sort-Object) -join ',' | Should -Be 'FBA/,WindowsAuthentication/NTLM'
+      $script:FbaNtlm['APP1'].Ids | Should -Not -Contain '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
+    }
+
+    It 'uses Kerberos next to FBA in one resource when the web application is opted in' {
+      $auth = Get-SpsResource -Mof $script:FbaKerberos -NodeName 'APP1' -Id '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationFBA_SharePoint'
+      (@(Get-SpsAuthenticationMode -MofText $script:FbaKerberos['APP1'].Text -Block $auth.Text) | Sort-Object) -join ',' | Should -Be 'FBA/,WindowsAuthentication/Kerberos'
+      $script:FbaKerberos['APP1'].Ids | Should -Not -Contain '[SPWebAppAuthentication]APPLICATION_SpsWebApplicationKerberos_SharePoint' -Because 'SPWebAppAuthentication has one resource per web application'
+      $script:FbaKerberos['APP1'].Ids | Should -Contain '[WebConfigProperty]MIDDLEWARE_IIS-WindowsAuthUseAppPoolCredentials'
     }
   }
 

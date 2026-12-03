@@ -439,6 +439,63 @@ try {
             DependsOn            = '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU'
           }
         }
+        # Kerberos web applications (#138): register the SPNs of each web application whose Default zone
+        # uses Kerberos (NonNodeData.WebApplications, Authentication = 'Kerberos'; NTLM is the default and
+        # creates nothing) on the application pool account shared by the SharePoint web applications
+        # (IISAPP in Secrets.psd1). This is the only place where SPNs are created. Everything is checked
+        # at compile time because the failure would otherwise only show at apply, or as a Kerberos
+        # failure in the browser. ADServicePrincipalName moves an SPN registered on another account.
+        $validWebAppAuthentications = @('NTLM', 'Kerberos')
+        $kerberosWebApps = @()
+        foreach ($webApp in @($ConfigurationData.NonNodeData.WebApplications)) {
+          if ($null -eq $webApp) { continue }
+          $webAppAuth = if ([string]::IsNullOrWhiteSpace($webApp.Authentication)) { 'NTLM' } else { "$($webApp.Authentication)".Trim() }
+          if ($webAppAuth -notin $validWebAppAuthentications) {
+            throw ("NonNodeData.WebApplications '{0}': Authentication '{1}' is invalid. Valid values: {2}." -f $webApp.Name, $webAppAuth, ($validWebAppAuthentications -join ', '))
+          }
+          if ($webAppAuth -eq 'Kerberos') { $kerberosWebApps += $webApp }
+        }
+        if ($kerberosWebApps.Count -gt 0) {
+          $iisAppAccount = $serviceAccounts | Where-Object -FilterScript { $_.Name -eq 'IISAPP' } | Select-Object -First 1
+          if ($null -eq $iisAppAccount) {
+            throw ("NonNodeData.WebApplications '{0}' uses Kerberos but Secrets.psd1 serviceAccounts has no IISAPP account provisioned in AD (entry missing or IsAdAccount = `$false): the SPNs are registered on it." -f ($kerberosWebApps.Name -join "', '"))
+          }
+          $iisAppSamAccountName = "$($iisAppAccount.Username -replace '.*\\', '')"
+          $spnMap = @{}
+          foreach ($webApp in $kerberosWebApps) {
+            if ([string]::IsNullOrWhiteSpace($webApp.HostName)) {
+              throw ("NonNodeData.WebApplications '{0}' uses Kerberos but has no HostName (the host name of the web application, for example sharepoint.{1})." -f $webApp.Name, $fullQualifiedDomainName)
+            }
+            $webAppFqdn = "$($webApp.HostName)".Trim().ToLowerInvariant()
+            if ($webAppFqdn -notmatch ('^(?<label>[^.\s]+)\.' + [regex]::Escape($fullQualifiedDomainName.ToLowerInvariant()) + '$')) {
+              throw ("NonNodeData.WebApplications '{0}': HostName '{1}' must be '<host>.{2}' (a single label in the domain zone, where the A records are published)." -f $webApp.Name, $webApp.HostName, $fullQualifiedDomainName)
+            }
+            $webAppHost = $Matches['label']
+            # DnsRecords only publishes A records, which Kerberos needs: a CNAME makes the client ask a
+            # ticket for the target name instead of the SPN registered here.
+            $webAppARecord = @($ConfigurationData.NonNodeData.DnsRecords | Where-Object -FilterScript {
+                $null -ne $_ -and "$($_.Name)".Trim() -ieq $webAppHost -and -not [string]::IsNullOrWhiteSpace($_.IPAddress)
+              })
+            if ($webAppARecord.Count -eq 0) {
+              throw ("NonNodeData.WebApplications '{0}' uses Kerberos but NonNodeData.DnsRecords has no A record named '{1}' with an IPAddress. Kerberos needs an A record for the host name (a CNAME alias does not work)." -f $webApp.Name, $webAppHost)
+            }
+            foreach ($spn in @("HTTP/$webAppHost", "HTTP/$webAppFqdn")) {
+              if ($spnMap.ContainsKey($spn)) {
+                throw ("Duplicate SPN '{0}' in NonNodeData.WebApplications (web applications '{1}' and '{2}'). An SPN can be registered on one account only: each Kerberos web application needs a unique HostName." -f $spn, $spnMap[$spn], $webApp.Name)
+              }
+              $spnMap[$spn] = $webApp.Name
+            }
+          }
+          foreach ($spn in ($spnMap.Keys | Sort-Object)) {
+            ADServicePrincipalName "SYSTEM_ADS_ServicePrincipalName_$($spn -replace '[^A-Za-z0-9]', '_')" {
+              Ensure               = 'Present'
+              ServicePrincipalName = $spn
+              Account              = $iisAppSamAccountName
+              PsDscRunAsCredential = $ADSETUP
+              DependsOn            = '[ADUser]SYSTEM_ADS_CreateServiceAccount_IISAPP'
+            }
+          }
+        }
         # Grant the User Profile AD Import sync account the "Replicate Directory Changes"
         # extended right on the domain root, required by SharePoint AD Import (#84).
         $adSyncAccount = $serviceAccounts | Where-Object -FilterScript { $_.Name -eq 'ADSYNC' } | Select-Object -First 1

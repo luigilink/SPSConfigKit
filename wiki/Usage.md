@@ -260,6 +260,60 @@ Microsoft does not state an order between the SharePoint servers and the SWM ser
 server first because its update requires the new client. The SWM server installer (`WorkflowServer`) is not part of
 this procedure.
 
+## Optional: Kerberos web applications
+
+By default the web applications use NTLM. To switch one to Kerberos (the keys, the prerequisites and the compile-time
+checks are in [Configuration](Configuration#kerberos-web-applications-authentication)):
+
+1. In `CfgAppPdc.psd1`, set `Authentication = 'Kerberos'` on the entry of `NonNodeData.WebApplications` (its
+   `HostName` needs an A record in `DnsRecords`). Compile and apply `CfgAppPdc` **first**: it registers the SPNs on the
+   `IISAPP` account.
+2. Wait for the replication if the domain has several controllers, then set `Authentication = 'Kerberos'` on the same
+   web application of `CfgAppSps.psd1`, recompile and apply the farm. Changing the authentication of the zone can
+   restart the IIS site of the web application: do it in a maintenance window on a production farm.
+
+**Validation.** The changes are checked by compilation only; validate them on the farm (the account is `svcspsiisapp`
+and the host `sharepoint.contoso.com` in the sample):
+
+```powershell
+# On a domain-joined machine with the AD tools: both SPNs are on the IISAPP account, and no duplicate exists
+setspn -L svcspsiisapp
+setspn -X -F
+
+# The host name resolves to an A record (no CNAME)
+Resolve-DnsName sharepoint.contoso.com -Type CNAME -ErrorAction SilentlyContinue   # must return nothing
+Resolve-DnsName sharepoint.contoso.com -Type A
+
+# On the SharePoint master: the Default zone uses Kerberos (DisableKerberos is False)
+Get-SPAuthenticationProvider -WebApplication https://sharepoint.contoso.com -Zone Default | Select-Object DisableKerberos
+
+# On every SharePoint server: IIS decrypts the tickets with the application pool identity
+Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/security/authentication/windowsAuthentication' -Name useAppPoolCredentials
+
+# On a domain-joined client: purge the tickets, browse to the site with Edge, then look for the HTTP service ticket
+klist purge
+klist
+```
+
+`klist` must list a ticket for `HTTP/sharepoint.contoso.com`; without it the browser used NTLM. Typical causes: the
+SPN is missing, on another account or duplicated (`setspn -X`), the host name is a CNAME, the site is neither in the
+Edge `AuthServerAllowlist` nor in the Local intranet zone, or the clocks differ by more than 5 minutes. Repeated
+authentication prompts or `401` errors with a ticket point to `useAppPoolCredentials` or to an SPN on the wrong
+account. Then check the crawl, Office Online Server and the My Site host.
+
+**Going back to NTLM.** Setting `Authentication = 'NTLM'` does not revert the zone (nothing is configured for NTLM).
+On the SharePoint master:
+
+```powershell
+$webApp = 'https://sharepoint.contoso.com'
+$provider = New-SPAuthenticationProvider -UseWindowsIntegratedAuthentication -DisableKerberos
+Set-SPWebApplication -Identity $webApp -Zone Default -AuthenticationProvider $provider
+```
+
+Remove the SPNs with `setspn -D HTTP/sharepoint svcspsiisapp` and `setspn -D HTTP/sharepoint.contoso.com svcspsiisapp`
+(the kit never removes an SPN), and set `Authentication = 'NTLM'` in both `.psd1` files so a later apply does not ask for
+Kerberos again.
+
 ## Optional: the PDC and its reboots
 
 `CfgAppPdc` (the lab / reference domain controller, applied in push mode) needs a restart at the first apply:

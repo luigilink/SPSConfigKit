@@ -583,6 +583,7 @@ NonNodeData = @{
                 HostHeader      = 'sharepoint.contoso.com'
                 Port            = 443
                 CertName        = 'SharePointCert'  # ← indirection into ADC.certificates / Secrets
+                Authentication  = 'NTLM'            # default zone: 'NTLM' (default) or 'Kerberos', see below
                 ContentDBName   = 'DSPS_CONTENT_MySite'
                 ApplicationPool = 'PAMYSITE'
                 Path            = 'C:\InetPub\…\SharePoint'
@@ -802,6 +803,74 @@ and is the canonical schema &mdash; treat the snippet above as a map.
   [`scripts/sql/README.md`](https://github.com/luigilink/SPSConfigKit/blob/main/scripts/sql/README.md)
   give the full example and the manual T-SQL alternative.
 
+### Kerberos web applications (`Authentication`)
+
+By default the web applications use NTLM, the Windows authentication SharePoint creates them with. Kerberos is
+**opt-in per web application** with `Authentication = 'NTLM' | 'Kerberos'`: `NTLM` (also the value when the key is
+omitted) leaves the web application as it is, so an existing farm and the shipped `.psd1` files behave as before.
+
+The setting lives in two files, because the SPNs are created by the domain controller configuration and the
+authentication is configured by the farm configuration. Keep both in step (they are compiled separately and are not
+checked against each other):
+
+| File | Key | What it does with `Kerberos` |
+| ---- | --- | ---------------------------- |
+| `scripts/pdc/CfgAppPdc.psd1` | `NonNodeData.WebApplications[*]` (`Name`, `HostName`, `Authentication`) | `CfgAppPdc` registers the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` (`ADServicePrincipalName` of `ActiveDirectoryDsc`) on the `IISAPP` account, after the `ADUser` resource that creates it. |
+| `scripts/sps/CfgAppSps.psd1` | `NonNodeData.SharePoint.WebApplications[*].Authentication` | `CfgAppSps` sets the Windows authentication of the **Default zone** to Kerberos (`SPWebAppAuthentication`, `WindowsAuthMethod = 'Kerberos'`) and, on every SharePoint server, `useAppPoolCredentials` in IIS (see below). It does not check the SPNs. |
+
+```powershell
+# CfgAppPdc.psd1
+WebApplications = @(
+    @{ Name = 'SharePoint'; HostName = 'sharepoint.contoso.com'; Authentication = 'Kerberos' }
+)
+
+# CfgAppSps.psd1, in the WebApplications entry named 'SharePoint'
+Authentication = 'Kerberos'
+```
+
+Prerequisites and rules, checked at compile time unless stated otherwise:
+
+- **A shared account.** Every web application runs under the `IISAPP` application pool account, so the SPNs of **all**
+  the Kerberos web applications go on that one account. An SPN can be registered on one account only: a duplicate
+  `HostName` among the web applications stops the compilation (`Duplicate SPN`). `ADServicePrincipalName` *moves* an SPN
+  already registered on another account to `IISAPP`: check `setspn -X` first when the host name was used before. A
+  dedicated account per web application, constrained delegation and the other zones (Intranet, Extranet, ...) are not
+  covered.
+- **`HostName`** is `<host>.<DomainName>`, a single label in the domain zone (the same name as the `HostHeader` of the
+  web application).
+- **A record, not CNAME.** `HostName` must have an A record in `NonNodeData.DnsRecords` of `CfgAppPdc.psd1` (the
+  compilation fails otherwise). With a CNAME the client asks for a ticket for the target name instead of the SPN
+  registered here, and Kerberos fails. The kit only creates A records; it cannot detect a CNAME created by hand or by
+  another tool, so check it with `Resolve-DnsName <host> -Type CNAME`.
+- **`IISAPP`** must be an AD account of `Secrets.psd1` (`IsAdAccount` not `$false`), the same entry the farm uses as
+  application pool account.
+- **Value** other than `NTLM` / `Kerberos`: the compilation of `CfgAppPdc` and of `CfgAppSps` fails and names the web
+  application.
+- **Browser.** Edge sends Kerberos tickets only to the hosts of its `AuthServerAllowlist` policy (pushed by the
+  `Edge_browser` GPO of `CfgAppPdc`, `*.contoso.com` by default) or of the Local intranet zone.
+
+**Order of application.** Apply `CfgAppPdc` first: it creates the account, then the SPNs. Wait for the replication
+when the domain has several controllers, then apply `CfgAppSps` with `Authentication = 'Kerberos'`. A farm that applies
+Kerberos before the SPNs exist falls back to NTLM or fails the login, depending on the client. The validation
+procedure is in [Usage](Usage#optional-kerberos-web-applications).
+
+**IIS kernel-mode authentication.** IIS decrypts the Kerberos ticket in the kernel with the computer account of the
+server by default, which cannot work in a multi-server farm because the SPN is on a domain account. When at least one
+web application uses Kerberos, `CfgAppSps` sets `useAppPoolCredentials = True` in the `windowsAuthentication` section
+of `applicationHost.config` (`WebConfigProperty`, on every SharePoint server, after the SharePoint prerequisites): IIS
+then decrypts the ticket with the application pool identity and kernel mode stays enabled. It is a server-wide setting
+and is not reverted when the farm goes back to NTLM; it has no effect on NTLM.
+
+**Forms Based Authentication.** `SPWebAppAuthentication` has one resource per web application, so a web application with
+`FormsAuth = $true` keeps its single `APPLICATION_SpsWebApplicationFBA_<Name>` resource, whose Windows authentication
+is Kerberos when `Authentication = 'Kerberos'` and NTLM otherwise (as before).
+
+**Going back to NTLM.** `NTLM` configures nothing, so the kit does not revert a zone that was set to Kerberos: change
+it with `Set-SPWebApplication` (see [Usage](Usage#optional-kerberos-web-applications)). Not validated on a real farm:
+the changes are only checked by compilation. The crawl (the content access account reaches the web application by its
+URL, so the SPN and DNS must be right from the search servers), Office Online Server and the My Site host should be
+verified after the switch.
+
 ## Reference example `.psd1`s (PDC / PULL / SQL)
 
 `scripts/pdc/CfgAppPdc.psd1`, `scripts/pull/CfgAppPull.psd1`, and
@@ -823,6 +892,14 @@ the default shown applies. Component-Based Servicing and a pending computer rena
 | ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `SkipPendingFileRename` | `$true`  | `$true`: `PendingFileRenameOperations` entries (for example EdgeUpdate cleanup, #88) do not count as a pending reboot.         |
 | `SkipWindowsUpdate`     | `$false` | `$true`: the Windows Update reboot marker does not count, for a PDC patched by the platform (Azure automatic patching).        |
+
+### `CfgAppPdc.psd1`: `NonNodeData.WebApplications` (optional)
+
+The web applications whose Default zone uses Kerberos. For each entry with `Authentication = 'Kerberos'`, `CfgAppPdc`
+registers the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` on the `IISAPP` account; `NTLM` (the default, and the
+shipped value) creates nothing. `HostName` needs an A record in `DnsRecords`. The keys, the checks and the order of
+application are described in
+[Kerberos web applications](Configuration#kerberos-web-applications-authentication).
 
 ## `scripts/init/Initialize-SoftwarePackages.psd1`
 

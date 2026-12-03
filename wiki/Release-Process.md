@@ -241,8 +241,8 @@ with `IsAdAccount = $false`, two domain service accounts and one user):
 The shipped farm is compiled (APP1 master, WFE1 web front end with the
 distributed cache, SCH1 search, OOS1 Office Online Server) and each node's MOF
 is checked separately, then four variants of the configuration are compiled
-from temporary copies of the `.psd1`. The compilation failures on an invalid
-configuration are the last step and come next.
+from temporary copies of the `.psd1`, and finally invalid configurations are
+compiled to check that the compilation stops.
 
 ##### Shipped farm
 
@@ -266,6 +266,28 @@ configuration are the last step and come next.
 | Workflow Manager enabled (#112) | On every SharePoint node, the client is copied from `SWM\BIN` of the share and installed (product id) in order; on the master only, the waits for the SWM server marker (`[Log]MIDDLEWARE_SWM_Completed` of `SWM1`) and for the client marker of the two other nodes, then `SPWorkflowService` after the master completion, the client and both waits, with the host URI, the site URL and `AllowOAuthHttp`. |
 | SQL connection encryption `Mandatory` with the certificate host name | The level and `DatabaseServerCertificateHostName` on the `SPFarm` of the master and of both joining nodes. |
 | Optional blocks: Central Administration over HTTP on another port, no My Site, no Office Online Server, Edge allowlist enabled | Three node MOFs; no Office Online Server resource anywhere (trust, WOPI binding, suppression); no Central Administration certificate binding, the port, no URL and the HTTP e-mail URL; no quota template or personal-site content database while the My Site host stays; the Edge allowlist registry value on every node, before the completion marker. |
+
+##### Invalid configurations
+
+The fail-fast guards of `CfgAppSps.ps1` exist so that a wrong `.psd1` stops at
+compilation with a clear message instead of producing a MOF that fails on the
+farm. Each case below is compiled from a temporary copy of the shipped file and
+must **fail**, with a message that names the offending setting, and must leave
+**no node MOF** in the output folder.
+
+| Invalid configuration | Message names |
+|-----------------------|---------------|
+| Unknown `SQL.DatabaseConnectionEncryption` level | the level and the valid values |
+| `Mandatory` or `Strict` without `SQL.DatabaseServerCertificateHostName` | the level and the missing host name |
+| An Office Online Server node missing from `OOS.AllServers` | `OOS.AllServers` and the node |
+| Workflow enabled with a missing setting | the missing setting |
+| `http` Workflow `HostUri` without `AllowOAuthHttp` | `HostUri` and `AllowOAuthHttp` |
+| HTTPS Central Administration without the `SharePointAdminCert` certificate | the certificate name |
+| `SQL.CertificateName` that is not an `ADC.certificates` entry | the certificate name |
+| User profile sync account that is not in the `DOMAIN\user` form | `SyncAccount` and its user name |
+| My Site: web application URL matching no web application, host location outside the My Site web application, quota larger than the content database, quota warning above the quota, maximum site count of zero, warning site count above the maximum, number of databases of zero | the setting and the values involved |
+| Credentials without the document encryption certificate (`PSDscAllowPlainTextPassword = $false` and no `CertificateFile` / `Thumbprint`) | the DSC refusal to store passwords as plain text |
+| Missing configuration file, missing secrets file | `Missing <path>` |
 
 The data and log drive letters of the shipped file are both replaced by the
 system drive in the temporary copy (the runner has no `F:` / `G:`), so the test

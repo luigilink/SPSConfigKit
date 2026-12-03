@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Check that `CfgAppSps` refuses an invalid configuration in the CI, last step (#141)
+  - `tests/CfgAppSps.Compile.Tests.ps1` now compiles seventeen invalid variants of the shipped `CfgAppSps.psd1` and
+    checks that each one stops with a message naming the offending setting and leaves no node MOF: unknown SQL
+    encryption level, `Mandatory` / `Strict` without a certificate host name, an Office Online Server node
+    missing from `OOS.AllServers`, Workflow enabled with a missing setting or an `http` host URI without
+    `AllowOAuthHttp`, HTTPS Central Administration or SQL trust without their ADC certificate, a user profile sync
+    account that is not in the `DOMAIN\user` form, the My Site limits and URL checks, and credentials without the
+    document encryption certificate. A missing configuration or secrets file is checked too. With this step the
+    compilation test of `CfgAppSps` is complete.
+
 - Compile the configuration variants of `CfgAppSps` in the CI, second step (#136)
   - `tests/CfgAppSps.Compile.Tests.ps1` now also compiles four variants of the shipped `CfgAppSps.psd1` and checks
     their MOF: the two-server farm (the master as `ApplicationWithSearch` carrying the search topology, no wait for

@@ -32,9 +32,9 @@ BeforeDiscovery {
     @{ Name = 'Initialize-SoftwarePackages'; Parameters = @('InputFile'); Elevated = $true }
   )
   $manifests = @(
-    @{ Name = 'Add-DscNodeToDomain'; Reverse = $true }
-    @{ Name = 'Initialize-DscNode'; Reverse = $false }
-    @{ Name = 'Initialize-SoftwarePackages'; Reverse = $true }
+    @{ Name = 'Add-DscNodeToDomain'; Reverse = $true; Extra = @() }
+    @{ Name = 'Initialize-DscNode'; Reverse = $true; Extra = @('Drives') }
+    @{ Name = 'Initialize-SoftwarePackages'; Reverse = $true; Extra = @() }
   )
 }
 
@@ -118,8 +118,8 @@ Describe 'scripts/init manifest: <Name>.psd1' -ForEach $manifests {
     }
   }
 
-  It 'is read in full by its script (no key the script ignores)' -Skip:(-not $Reverse) {
-    @($script:Manifest.Keys | Sort-Object) | Should -Be $script:KeysRead
+  It 'is read in full by its script (no key the script ignores, except the documented ones)' -Skip:(-not $Reverse) {
+    @($script:Manifest.Keys | Where-Object { $Extra -notcontains $_ } | Sort-Object) | Should -Be $script:KeysRead
   }
 }
 
@@ -183,6 +183,18 @@ Describe 'Initialize-DscNode.psd1' {
       $dataDisk.Count | Should -Be 1 -Because "$name declares one data disk"
       ($dataDisk[0].Letter.TrimEnd(':') + ':') | Should -Be $script:DscNode.Drives.Data -Because "$name and Initialize-DscNode.psd1 use the same data drive"
     }
+  }
+}
+
+Describe 'Add-DscNodeToDomain.psd1' {
+
+  It 'joins the domain that CfgAppPdc.psd1 creates, through the DNS server and the account of the shipped samples' {
+    $join = Import-PowerShellDataFile -LiteralPath (Join-Path $script:InitRoot 'Add-DscNodeToDomain.psd1')
+    $ads = $script:Configs['CfgAppPdc'].NonNodeData.ADS
+    $join.DomainName | Should -Be $ads.DomainName
+    @($join.DnsServers) | Should -Contain $ads.DnsServerAddress -Because 'the node resolves the domain through the domain controller'
+    $secrets = Import-PowerShellDataFile -LiteralPath (Join-Path $script:RepoRoot 'scripts/Secrets.sample.psd1')
+    @($secrets.serviceAccounts | ForEach-Object { $_.Name }) | Should -Contain $join.JoinAccount
   }
 }
 
@@ -263,7 +275,7 @@ Describe 'Invoke-SPSDownload' {
     if (-not $definition) { throw 'Invoke-SPSDownload not found in Initialize-SoftwarePackages.ps1' }
     Invoke-Expression $definition.Extent.Text
     # Stand-ins, so the tests do not depend on the BitsTransfer module of the host.
-    function Start-BitsTransfer { param($Source, $Destination) }
+    function Start-BitsTransfer { [CmdletBinding()] param($Source, $Destination) }
     $script:OutFile = Join-Path ([System.IO.Path]::GetTempPath()) ('SPSDownloadTest-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.bin')
   }
 

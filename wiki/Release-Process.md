@@ -194,8 +194,9 @@ jobs, and a workstation):
   parameters that the wiki documents, and keeps `#Requires -RunAsAdministrator`
   (except `Initialize-DscEncryption.ps1`, whose elevation is not asserted);
 - each manifest (`Initialize-DscNode.psd1`, `Initialize-SoftwarePackages.psd1`,
-  `Add-DscNodeToDomain.psd1`) loads and declares every key its script reads;
-  the last two are also read in full (a key that the script ignores fails);
+  `Add-DscNodeToDomain.psd1`) loads and declares every key its script reads,
+  and is read in full (a key that the script ignores fails, except `Drives` of
+  `Initialize-DscNode.psd1`, which documents the data drive);
 - **module versions**: every `Import-DscResource -ModuleName X -ModuleVersion Y`
   of the scripts must be installed by `Initialize-DscNode.psd1` at that exact
   version, and a module listed there that no script imports is reported as
@@ -205,7 +206,9 @@ jobs, and a workstation):
 - **shared defaults**: the certificate described by `Initialize-DscNode.psd1`
   (share, `.cer` name, subject, `.pfx` named like the `.cer`) is the one that
   `Initialize-DscEncryption.ps1` produces by default; the share and the data
-  drive are the ones of every shipped `Cfg*.psd1`;
+  drive are the ones of every shipped `Cfg*.psd1`; `Add-DscNodeToDomain.psd1`
+  joins the domain and uses the DNS server of `CfgAppPdc.psd1`, with an account
+  that exists in `Secrets.sample.psd1`;
 - **packages to download**: every entry of `Initialize-SoftwarePackages.psd1` is
   complete (HTTPS URL, relative path, `Extract` only for disk images), the
   repository is the folder behind the share (`<data drive>\<share name>`), and

@@ -114,9 +114,11 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
 
   AfterAll {
     # -DeleteKey: removing the certificate alone would leave its private key on the machine.
-    Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction SilentlyContinue |
-      Where-Object { $_.Subject -eq ('CN=' + $script:Subject) } |
-      Remove-Item -DeleteKey -Force -ErrorAction SilentlyContinue
+    if ($script:Subject) {
+      foreach ($certificate in @(Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq ('CN=' + $script:Subject) })) {
+        Remove-Item -LiteralPath ('Cert:\LocalMachine\My\' + $certificate.Thumbprint) -DeleteKey -Force -ErrorAction SilentlyContinue
+      }
+    }
     if ($script:Work -and (Test-Path -LiteralPath $script:Work)) {
       Remove-Item -LiteralPath $script:Work -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -166,6 +168,7 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
 
     It 'leaves a Cfg*.psd1 without AllNodes as it is' {
       $others = @($script:First.Psd1 | Where-Object { -not $_.HasNodes })
+      $others.Count | Should -BeGreaterThan 0 -Because 'CfgLcmPull.DomainDefaults.sample.psd1 has no AllNodes'
       foreach ($copy in $others) {
         Get-Hash $copy.Path | Should -Be $copy.OriginalHash -Because $copy.Path
         ($copy.Path + '.bak') | Should -Not -Exist
@@ -236,6 +239,8 @@ Describe 'scripts/init on an elevated Windows PowerShell 5.1 session' -Tag 'Wind
         (Get-WildcardNode -Path $copy.Path).Thumbprint | Should -Be $certificates[0].Thumbprint -Because $copy.Path
         Get-Hash ($copy.Path + '.bak') | Should -Be $copy.OriginalHash -Because 'the backup keeps the original file'
       }
+      (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $stage.Share 'DscEncryption.cer')).Thumbprint | Should -Be $certificates[0].Thumbprint
+      (Get-PfxData -FilePath (Join-Path $stage.Share 'DscEncryption.pfx') -Password $script:PfxSecret).EndEntityCertificates[0].Thumbprint | Should -Be $certificates[0].Thumbprint
     }
   }
 

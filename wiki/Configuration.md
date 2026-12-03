@@ -802,6 +802,38 @@ and is the canonical schema &mdash; treat the snippet above as a map.
   [`scripts/sql/README.md`](https://github.com/luigilink/SPSConfigKit/blob/main/scripts/sql/README.md)
   give the full example and the manual T-SQL alternative.
 
+### Kerberos web applications (`Authentication`)
+
+By default the web applications use NTLM. The optional key `Authentication = 'NTLM' | 'Kerberos'` of a
+`WebApplications` entry (`CfgAppSps.psd1`) sets the Windows authentication method of the **Default zone**: when it is
+set, `CfgAppSps` passes it to `SPWebAppAuthentication` (`WindowsAuthMethod`). When it is omitted, NTLM is applied. Any
+other value stops the compilation. The shipped file sets `Kerberos`; set `NTLM` or remove the key if the SPNs are not
+registered yet. SharePoint configures IIS itself: the kit writes no IIS or `web.config` setting.
+
+```powershell
+# In the WebApplications entry of CfgAppSps.psd1
+Authentication = 'Kerberos'
+```
+
+`CfgAppSps` does not create or check the prerequisites:
+
+- the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` of every Kerberos web application, on the application pool
+  account (`IISAPP`, shared by all the web applications). `CfgAppPdc` registers them from the list
+  `NonNodeData.ServicePrincipalNames` of `CfgAppPdc.psd1` (see below); with another domain controller configuration,
+  the AD team registers them. An SPN can be registered on one account only, so two web applications cannot share a
+  host name;
+- an **A record** for the host name (the `DnsRecords` of `CfgAppPdc.psd1` publish A records). A CNAME does not work:
+  the client asks for a ticket for the target name instead of the SPN.
+
+**Order of application.** Have the SPNs registered first, then apply `CfgAppSps` with `Authentication = 'Kerberos'`.
+Edge sends Kerberos tickets only to the hosts of its `AuthServerAllowlist` policy (pushed by the `Edge_browser` GPO of
+`CfgAppPdc`, `*.contoso.com` by default) or of the Local intranet zone. The validation procedure is in
+[Usage](Usage#optional-kerberos-web-applications).
+
+Limits: the Default zone only; a dedicated account per web application and constrained delegation are not covered.
+Going back to NTLM is manual (see Usage). Not validated on a real farm: the change is only checked by compilation.
+Verify the crawl, Office Online Server and the My Site host after the switch.
+
 ## Reference example `.psd1`s (PDC / PULL / SQL)
 
 `scripts/pdc/CfgAppPdc.psd1`, `scripts/pull/CfgAppPull.psd1`, and
@@ -823,6 +855,22 @@ the default shown applies. Component-Based Servicing and a pending computer rena
 | ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `SkipPendingFileRename` | `$true`  | `$true`: `PendingFileRenameOperations` entries (for example EdgeUpdate cleanup, #88) do not count as a pending reboot.         |
 | `SkipWindowsUpdate`     | `$false` | `$true`: the Windows Update reboot marker does not count, for a PDC patched by the platform (Azure automatic patching).        |
+
+### `CfgAppPdc.psd1`: `NonNodeData.ServicePrincipalNames` (optional)
+
+The SPNs `CfgAppPdc` registers (`ADServicePrincipalName` of `ActiveDirectoryDsc`), one entry per SPN, after the `ADUser`
+resource of the account:
+
+```powershell
+ServicePrincipalNames = @(
+    @{ ServicePrincipalName = 'HTTP/sharepoint'            ; Account = 'IISAPP' }
+    @{ ServicePrincipalName = 'HTTP/sharepoint.contoso.com'; Account = 'IISAPP' }
+)
+```
+
+`Account` is the `Name` of a service account of `Secrets.psd1` that is provisioned in AD (`IsAdAccount` not `$false`).
+The compilation fails on a duplicate SPN and on an unknown account. An SPN already registered on another account is
+moved to this one (check `setspn -X` first). Apply `CfgAppPdc` before `CfgAppSps` uses Kerberos.
 
 ## `scripts/init/Initialize-SoftwarePackages.psd1`
 

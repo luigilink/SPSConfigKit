@@ -63,6 +63,16 @@
       @{ Name = 'sharepoint-workflow'; IPAddress = '10.1.1.41' }
       @{ Name = 'oosweb'             ; IPAddress = '10.1.1.31' }
     )
+    # Service Principal Names registered on a domain service account (ADServicePrincipalName resource, after
+    # the account is created). Account is the Name of an entry of serviceAccounts in Secrets.psd1. Needed for
+    # Kerberos web applications (Authentication = 'Kerberos' in CfgAppSps.psd1): HTTP/<host> and HTTP/<fqdn>
+    # of each web application on the SharePoint application pool account (IISAPP), whose host name must be an
+    # A record (a CNAME does not work with Kerberos). An SPN can exist on one account only: a duplicate stops
+    # the compilation, and an SPN already registered on another account is moved to this one.
+    ServicePrincipalNames = @(
+      @{ ServicePrincipalName = 'HTTP/sharepoint'            ; Account = 'IISAPP' }
+      @{ ServicePrincipalName = 'HTTP/sharepoint.contoso.com'; Account = 'IISAPP' }
+    )
     ADC        = @{
       certificates = @(
         @{

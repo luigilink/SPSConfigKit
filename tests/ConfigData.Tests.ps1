@@ -620,6 +620,13 @@ Describe 'SharePoint configuration' -Skip:(-not $hasSps) {
       $known | Should -Contain $_.CertName
     }
 
+    # Opt-in Kerberos (#138): the value is validated again by the compilation; an omitted value means NTLM.
+    It '<_.Name> Authentication, when set, is NTLM or Kerberos' -ForEach $webApps {
+      if ($null -ne $_.Authentication) {
+        @('NTLM', 'Kerberos') | Should -Contain $_.Authentication
+      }
+    }
+
     # Each site becomes DSC resources named after the site and its content database, so a
     # duplicate Name / Url / ContentDatabase breaks the compilation.
     It 'declares unique site Name, Url and ContentDatabase values' {

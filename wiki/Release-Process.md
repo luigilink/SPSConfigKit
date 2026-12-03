@@ -381,19 +381,22 @@ treat it as a secret.
 #### CfgAppPdc
 
 Three variants are compiled (the secrets file carries the credential containers
-with `IsAdAccount = $false`, two domain service accounts and one user):
+with `IsAdAccount = $false`, three domain service accounts, `IISAPP` among them, and one user):
 
 | Variant | Checked |
 |---------|---------|
-| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, every credential encrypted, no dummy password in clear text. |
+| Shipped defaults | Expected resources (forest creation, reboot and readiness wait, the two organizational units, the `DnsRecordA` DNS records, the Edge policy GPO, the service-account and user `ADUser` resources, the AD sync `ADObjectPermissionEntry`, the certificate authority, its readiness wait, and for each of the six certificates the request and the `.cer` / `.pfx` exports), the credential containers **not** provisioned as AD users, the `DependsOn` chain (everything that needs the domain waits for `WaitForDCReady`), no dangling `DependsOn`, the exported certificate paths derived from the share root, the DNS records and the Edge policies carried by their resources, the two `ADServicePrincipalName` resources of `NonNodeData.ServicePrincipalNames` (the SPN, the `IISAPP` account as `sAMAccountName`, after its `ADUser`), every credential encrypted, no dummy password in clear text. |
 | `ApplyEdgePolicies = $False` | No Edge policy GPO, while the organizational units and the accounts are still provisioned (regression guard of #88). |
 | `IsADCServer = $False` | No certificate authority, `Certreq` or `CertificateExport` resource, and the domain is still built. |
+
+Two invalid `ServicePrincipalNames` are also compiled and must **fail** with a message that names the problem and leave
+**no node MOF**: the same SPN listed twice, and an SPN on an account that `Secrets.psd1` does not provision.
 
 #### CfgAppSps
 
 The shipped farm is compiled (APP1 master, WFE1 web front end with the
 distributed cache, SCH1 search, OOS1 Office Online Server) and each node's MOF
-is checked separately, then four variants of the configuration are compiled
+is checked separately, then variants of the configuration are compiled
 from temporary copies of the `.psd1`, and finally invalid configurations are
 compiled to check that the compilation stops.
 
@@ -418,6 +421,7 @@ compiled to check that the compilation stops.
 | Two-server farm: the search node removed, the master as `ApplicationWithSearch` with the six search flags (#52, #54) | MOFs for the master, the web front end and OOS only; the master holds the master and the search resources and its `SPFarm` has the `ApplicationWithSearch` role; the six topology components are on the master only; the search service application waits for the master completion (not for a joined search node) and nothing waits for secondary search nodes; no search resource on the web front end. |
 | Workflow Manager enabled (#112) | On every SharePoint node, the client is copied from `SWM\BIN` of the share and installed (product id) in order; on the master only, the waits for the SWM server marker (`[Log]MIDDLEWARE_SWM_Completed` of `SWM1`) and for the client marker of the two other nodes, then `SPWorkflowService` after the master completion, the client and both waits, with the host URI, the site URL and `AllowOAuthHttp`. |
 | SQL connection encryption `Mandatory` with the certificate host name | The level and `DatabaseServerCertificateHostName` on the `SPFarm` of the master and of both joining nodes. |
+| `Authentication` of the web application, `NTLM`, or omitted (#138) | The `SPWebAppAuthentication` of the Default zone on the master only, after the web application, with Windows authentication `Kerberos` in the shipped farm (the shipped file sets it), `NTLM` when set to `NTLM` and `NTLM` when the key is omitted; no dangling `DependsOn`. |
 | Optional blocks: Central Administration over HTTP on another port, no My Site, no Office Online Server, Edge allowlist enabled | Three node MOFs; no Office Online Server resource anywhere (trust, WOPI binding, suppression); no Central Administration certificate binding, the port, no URL and the HTTP e-mail URL; no quota template or personal-site content database while the My Site host stays; the Edge allowlist registry value on every node, before the completion marker. |
 
 ##### Invalid configurations
@@ -440,6 +444,7 @@ must **fail**, with a message that names the offending setting, and must leave
 | User profile sync account that is not in the `DOMAIN\user` form | `SyncAccount` and its user name |
 | My Site: web application URL matching no web application, host location outside the My Site web application, quota larger than the content database, quota warning above the quota, maximum site count of zero, warning site count above the maximum, number of databases of zero | the setting and the values involved |
 | Credentials without the document encryption certificate (`PSDscAllowPlainTextPassword = $false` and no `CertificateFile` / `Thumbprint`) | the DSC refusal to store passwords as plain text |
+| Unknown web application `Authentication` (#138) | the web application, the value and the valid values |
 | Missing configuration file, missing secrets file | `Missing <path>` |
 
 The shipped drive letters are kept, so the checks tell the data drive from the

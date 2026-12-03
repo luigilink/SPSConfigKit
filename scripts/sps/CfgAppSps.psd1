@@ -291,6 +291,7 @@
           HostHeader      = 'sharepoint.contoso.com'
           Port            = 443
           CertName        = 'SharePointCert'
+          Authentication  = 'Kerberos'
           ManagedPath     = @(
             @{
               Name        = 'Search'

@@ -260,6 +260,47 @@ Microsoft does not state an order between the SharePoint servers and the SWM ser
 server first because its update requires the new client. The SWM server installer (`WorkflowServer`) is not part of
 this procedure.
 
+## Optional: Kerberos web applications
+
+By default the web applications use NTLM. To switch one to Kerberos (see
+[Configuration](Configuration#kerberos-web-applications-authentication) for the key and the prerequisites):
+
+1. Check that the SPNs `HTTP/<host>` and `HTTP/<host>.<DomainName>` are registered on the `IISAPP` account and that
+   the host name has an A record. `CfgAppPdc` registers the SPNs of `NonNodeData.ServicePrincipalNames` (apply it first);
+   otherwise ask the AD team.
+2. Set `Authentication = 'Kerberos'` on the web application of `CfgAppSps.psd1`, recompile and apply the farm.
+   Changing the authentication of the zone can restart the IIS site of the web application: do it in a maintenance
+   window on a production farm.
+
+**Validation.** The change is checked by compilation only; validate it on the farm (the account is `svcspsiisapp` and
+the host `sharepoint.contoso.com` in the sample):
+
+```powershell
+# On a domain-joined machine with the AD tools: both SPNs are on the IISAPP account, and no duplicate exists
+setspn -L svcspsiisapp
+setspn -X -F
+
+# The host name resolves to an A record (no CNAME)
+Resolve-DnsName sharepoint.contoso.com -Type CNAME -ErrorAction SilentlyContinue   # must return nothing
+Resolve-DnsName sharepoint.contoso.com -Type A
+
+# On the SharePoint master: the Default zone uses Kerberos (DisableKerberos is False)
+Get-SPAuthenticationProvider -WebApplication https://sharepoint.contoso.com -Zone Default | Select-Object DisableKerberos
+
+# On a domain-joined client: purge the tickets, browse to the site with Edge, then look for the HTTP service ticket
+klist purge
+klist
+```
+
+`klist` must list a ticket for `HTTP/sharepoint.contoso.com`; without it the browser used NTLM. Typical causes: the
+SPN is missing, on another account or duplicated (`setspn -X`), the host name is a CNAME, the site is neither in the
+Edge `AuthServerAllowlist` nor in the Local intranet zone, or the clocks differ by more than 5 minutes. Repeated
+authentication prompts or `401` errors with a ticket point to an SPN on the wrong account. Then check the crawl,
+Office Online Server and the My Site host.
+
+**Going back to NTLM.** Set `Authentication = 'NTLM'` and apply the farm again: the Windows authentication of the
+Default zone is set back to NTLM. Removing the key has the same effect (NTLM is the default).
+
 ## Optional: the PDC and its reboots
 
 `CfgAppPdc` (the lab / reference domain controller, applied in push mode) needs a restart at the first apply:

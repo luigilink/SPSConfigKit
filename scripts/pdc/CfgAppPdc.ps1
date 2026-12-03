@@ -439,6 +439,27 @@ try {
             DependsOn            = '[ADOrganizationalUnit]SYSTEM_ADS_CreateServiceAccount_OU'
           }
         }
+        # Register the SPNs listed in NonNodeData.ServicePrincipalNames (Kerberos web applications, #138) on
+        # their account, once the account exists. An SPN can be registered on one account only.
+        $spnNames = @{}
+        foreach ($spnEntry in @($ConfigurationData.NonNodeData.ServicePrincipalNames)) {
+          if ($null -eq $spnEntry) { continue }
+          $spnAccount = $serviceAccounts | Where-Object -FilterScript { $_.Name -eq $spnEntry.Account } | Select-Object -First 1
+          if ($null -eq $spnAccount) {
+            throw ("NonNodeData.ServicePrincipalNames: '{0}' targets Account '{1}', which is not a service account provisioned in AD by Secrets.psd1 (entry missing or IsAdAccount = `$false)." -f $spnEntry.ServicePrincipalName, $spnEntry.Account)
+          }
+          if ($spnNames.ContainsKey($spnEntry.ServicePrincipalName)) {
+            throw ("Duplicate SPN '{0}' in NonNodeData.ServicePrincipalNames: an SPN can be registered on one account only." -f $spnEntry.ServicePrincipalName)
+          }
+          $spnNames[$spnEntry.ServicePrincipalName] = $true
+          ADServicePrincipalName "SYSTEM_ADS_ServicePrincipalName_$($spnEntry.ServicePrincipalName -replace '[^A-Za-z0-9]', '_')" {
+            Ensure               = 'Present'
+            ServicePrincipalName = $spnEntry.ServicePrincipalName
+            Account              = "$($spnAccount.Username -replace '.*\\', '')"
+            PsDscRunAsCredential = $ADSETUP
+            DependsOn            = "[ADUser]SYSTEM_ADS_CreateServiceAccount_$($spnAccount.Name)"
+          }
+        }
         # Grant the User Profile AD Import sync account the "Replicate Directory Changes"
         # extended right on the domain root, required by SharePoint AD Import (#84).
         $adSyncAccount = $serviceAccounts | Where-Object -FilterScript { $_.Name -eq 'ADSYNC' } | Select-Object -First 1

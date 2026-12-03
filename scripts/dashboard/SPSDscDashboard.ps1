@@ -426,7 +426,7 @@ function ConvertTo-NodeCompliance {
     DurationInSeconds    = $duration
     Errors               = $errors
     Resources            = $resources
-    ReportCount          = $relevant.Count
+    ReportCount          = @($relevant).Count
     ReportType           = $reportType
   }
 }

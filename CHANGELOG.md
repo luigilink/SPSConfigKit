@@ -123,6 +123,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report the number of reports of a node in the dashboard with Windows PowerShell 5.1 (#147)
+  - `ConvertTo-NodeCompliance` in `SPSDscDashboard.ps1` read `.Count` on a single report object, which Windows
+    PowerShell 5.1 does not support: `ReportCount` was empty for a node with exactly one report. The report list is
+    now counted as an array. Found by the new dashboard tests, the rendered HTML does not show this value.
+
 - Compile the `Cfg*.ps1` configurations on a machine that does not have the drives of the target node (#132)
   - `CfgAppSql`, `CfgAppSwm`, `CfgAppPull` and `CfgAppSps` built the paths of the target node (`<Data drive>\SoftwarePackages`,
     log folders, installer paths, generated SQL files, share folder) with `Join-Path`, which throws

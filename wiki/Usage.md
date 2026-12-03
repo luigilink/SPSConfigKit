@@ -229,14 +229,19 @@ Schedules are created once and never modified by DSC: a change made later in SQL
 
 ## Optional: the PDC and its reboots
 
-`CfgAppPdc` (the lab / reference domain controller, applied in push mode) restarts the machine on its own at
-the first apply:
+`CfgAppPdc` (the lab / reference domain controller, applied in push mode) needs a restart at the first apply:
 
-1. `ADDomain` promotes the server and asks the LCM for the post-promotion reboot itself.
-2. After the restart, the `PendingReboot` resource `RebootOnSignalFromCreateADForest` is a safety net: it asks
-   for a further reboot only when a reboot source is still pending, then `WaitForADDomain` waits for the domain
-   controller to be ready before the rest of the configuration runs. Expect the promotion restart on the first run
-   and none afterwards.
+1. `ADDomain` promotes the server and requests the post-promotion reboot itself.
+2. After the restart, the `PendingReboot` resource `RebootOnSignalFromCreateADForest` is a safety net: it requests
+   a further reboot only when a reboot source is still pending, then `WaitForADDomain` waits for the domain
+   controller to be ready before the rest of the configuration runs.
+
+**Who performs the restart depends on the LCM.** The PDC is meant to keep the default LCM settings, where
+`RebootNodeIfNeeded` is `$false`: the LCM only records that a reboot is required and the apply stops there (the
+resources that depend on it are not applied yet). **Restart the PDC manually**, then run `Start-DscConfiguration`
+again (or let the consistency check run) to finish the configuration. Expect this once on the first run and not
+afterwards. Only when you have explicitly configured an active LCM with `RebootNodeIfNeeded = $true` does the node
+restart by itself and resume the configuration.
 
 Which sources `PendingReboot` honours is set by the optional `NonNodeData.ADS.PendingReboot` block of
 `CfgAppPdc.psd1` (see [Configuration](Configuration)). By default it ignores `PendingFileRenameOperations`

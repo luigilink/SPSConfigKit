@@ -167,6 +167,22 @@ try {
     New-Item -Path $mofOutputPath -ItemType Directory | Out-Null
   }
 
+  # String-only join for paths of the target node: Join-Path throws when the drive of the path
+  # does not exist on the machine that compiles the MOF (a workstation or a build agent).
+  function Join-NodePath {
+    param
+    (
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $Path,
+
+      [parameter(Mandatory = $true)]
+      [System.String]
+      $ChildPath
+    )
+    return ('{0}\{1}' -f $Path.TrimEnd('\', '/'), $ChildPath.TrimStart('\', '/'))
+  }
+
   function Get-CertThumbprint() {
     param
     (
@@ -454,7 +470,7 @@ try {
       # the share is declared once. Read access defaults to 'Authenticated Users'
       # and can be overridden with NonNodeData.SoftwarePackagesShare.ReadAccess.
       $spShareName = ($ConfigurationData.NonNodeData.SourcePath.TrimEnd('\') -split '\\')[-1]
-      $spSharePath = Join-Path -Path $ConfigurationData.NonNodeData.Drives.Data -ChildPath $spShareName
+      $spSharePath = Join-NodePath -Path $ConfigurationData.NonNodeData.Drives.Data -ChildPath $spShareName
       $spReadAccess = if ($ConfigurationData.NonNodeData.SoftwarePackagesShare -and $ConfigurationData.NonNodeData.SoftwarePackagesShare.ReadAccess) {
         @($ConfigurationData.NonNodeData.SoftwarePackagesShare.ReadAccess)
       }

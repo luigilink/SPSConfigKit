@@ -164,6 +164,11 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:Ids | Should -Contain '[File]MIDDLEWARE_SqlMaintenanceTestScript'
     }
 
+    It 'builds the generated SQL file path from the shipped Data drive letter' {
+      $file = $script:Resources | Where-Object { $_.Id -eq '[File]MIDDLEWARE_SqlMaintenanceTestScript' }
+      Get-MofValue -Block $file.Text -Name 'DestinationPath' | Should -Be 'F:\SoftwarePackages\SQL\Test-MaintenanceSolutionInstalled.sql'
+    }
+
     It 'runs the Maintenance Solution after the SQL setup, the sources copy and the test script' {
       $resource = $script:Resources | Where-Object { $_.Id -eq '[SqlScript]MIDDLEWARE_SqlMaintenanceSolution' }
       $resource.DependsOn | Should -Contain '[SqlSetup]MIDDLEWARE_SqlMSSQLSERVER'
@@ -190,6 +195,13 @@ Describe 'CfgAppSql compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:Ids | Should -Contain '[File]MIDDLEWARE_SqlMaintenanceSchedulesTestScript'
       $script:Ids | Should -Contain '[File]MIDDLEWARE_SqlMaintenanceSchedulesSetScript'
       $script:Ids | Should -Contain '[File]MIDDLEWARE_SqlMaintenanceSchedulesGetScript'
+    }
+
+    It 'builds the three generated SQL file paths from the shipped Data drive letter' {
+      foreach ($name in 'Test', 'Set', 'Get') {
+        $file = $script:Resources | Where-Object { $_.Id -eq ('[File]MIDDLEWARE_SqlMaintenanceSchedules' + $name + 'Script') }
+        Get-MofValue -Block $file.Text -Name 'DestinationPath' | Should -Be ('F:\SoftwarePackages\SQL\' + $name + '-MaintenanceSchedules.sql')
+      }
     }
 
     It 'creates the schedules after the Maintenance Solution and the generated files' {

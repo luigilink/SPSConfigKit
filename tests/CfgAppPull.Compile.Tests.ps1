@@ -48,7 +48,7 @@ Describe 'CfgAppPull compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) 
         return $Text
       }
       $configFile = New-CompileConfigFile -Environment $script:Env -ConfigPath $script:ConfigData -Name $Name `
-        -Transform $transform -TransformArgument @{ CustomReadAccess = $CustomReadAccess; Leaf = $script:ShareLeaf }
+        -Transform $transform -TransformArgument @{ CustomReadAccess = $CustomReadAccess; Leaf = $script:ShareLeaf } -SystemDriveLetters
       return Invoke-CompileConfiguration -Environment $script:Env -ScriptPath $script:ConfigScript -ConfigFile $configFile -Name $Name
     }
   }

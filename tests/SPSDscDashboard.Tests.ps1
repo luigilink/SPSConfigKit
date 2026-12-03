@@ -13,11 +13,11 @@
   of -Action Install / Uninstall are skipped unless the tests run elevated on Windows.
 
 .NOTES
-  Requires Pester 5.0 or later.
+  Requires Pester 5.3 or later (BeforeDiscovery).
 #>
 
 #Requires -Version 5.1
-#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.3.0' }
 
 BeforeDiscovery {
   $isWindowsHost = ($PSVersionTable.PSEdition -ne 'Core') -or [bool]$IsWindows
@@ -156,8 +156,14 @@ Describe 'SPSDscDashboard helpers' {
 
   Context 'Format-DscTimestamp' {
     It 'formats a report timestamp with the default and a custom format' {
-      Format-DscTimestamp '2026-07-01T16:42:17' | Should -Be '2026-07-01 16:42'
-      Format-DscTimestamp '2026-07-01T16:42:17' 'yyyy-MM-dd HH:mm:ss' | Should -Be '2026-07-01 16:42:17'
+      # The formatter uses the current culture: pin it so the calendar of the machine does not matter.
+      $previous = [System.Threading.Thread]::CurrentThread.CurrentCulture
+      try {
+        [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
+        Format-DscTimestamp '2026-07-01T16:42:17' | Should -Be '2026-07-01 16:42'
+        Format-DscTimestamp '2026-07-01T16:42:17' 'yyyy-MM-dd HH:mm:ss' | Should -Be '2026-07-01 16:42:17'
+      }
+      finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $previous }
     }
 
     It 'shows a dash for no value, the 1899 sentinel date, any pre-2000 date and garbage' {
@@ -562,7 +568,7 @@ Describe 'SPSDscDashboard Invoke-DscPullApi' {
   It 'passes -SkipCertificateCheck to Invoke-WebRequest on PowerShell 7' -Skip:(-not $isCore) {
     $SkipCertificateCheck = $true
     [void](Invoke-DscPullApi -Uri 'https://pull.test/PSDSCPullServer.svc/Nodes')
-    Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $SkipCertificateCheck }
+    Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.SkipCertificateCheck -eq $true }
   }
 }
 
@@ -691,7 +697,9 @@ Describe 'SPSDscDashboard script run' {
     It 'registers nothing on Install -WhatIf' {
       $run = Invoke-DashboardScript -SettingsText $script:TaskSettings -Argument '-Action', 'Install', '-WhatIf'
       $run.ExitCode | Should -Be 0 -Because $run.Output
-      Get-ScheduledTask -TaskName $script:TaskName -TaskPath '\SPSConfigKitTests\' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+      $run.Output | Should -BeLike "*Registering scheduled task*$($script:TaskName)*" -Because 'the registration must be reached, and stopped by -WhatIf'
+      # An unfiltered, error-stopping lookup: a failing scheduler query must not look like an absent task.
+      @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -eq $script:TaskName }).Count | Should -Be 0
     }
 
     It 'has nothing to remove on Uninstall when the task does not exist' {

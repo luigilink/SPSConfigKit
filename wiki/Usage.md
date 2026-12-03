@@ -227,6 +227,39 @@ the Ola Hallengren jobs exist but are not scheduled. To have them scheduled on a
 
 Schedules are created once and never modified by DSC: a change made later in SQL Server Agent stays in place.
 
+## Optional: updating the SharePoint Workflow Manager Client
+
+The MSI `ProductId` of the SharePoint Workflow Manager Client changes with every version, so `MsiPackage` alone
+cannot update an installed client: with the old `ProductId` in the configuration it sees the old client as installed
+and does nothing. Microsoft documents the update path in the notes of each SharePoint Workflow Manager update
+(for example [KB5002844](https://support.microsoft.com/en-us/servicing/office/update/april-14-2026-update-for-sharepoint-workflow-manager-kb5002844)):
+**uninstall the old client, then install the new client** on every server of the Workflow Manager farm and of the
+SharePoint farm, then install the update on the Workflow Manager servers and run **Upgrade Workflow Manager Farm**
+in the Workflow Manager Configuration Wizard. The kit automates the client steps only.
+
+> The kit has not verified this procedure on a real farm; it follows the Microsoft documentation above. Plan a
+> maintenance window: SharePoint 2013 workflows are unavailable while the clients and the farm are updated.
+
+1. Copy the new client MSI to `<SourcePath>\SWM\BIN` and read its `ProductId` in the MSI `Property` table. The
+   `ProductId` of the installed client is the current `ClientProductId` of `CfgAppSps.psd1`
+   (`WorkflowClient.ProductId` in `CfgAppSwm.psd1`).
+2. In `CfgAppSps.psd1`, set `SharePoint.Workflow.ClientFileName` and `ClientProductId` to the new MSI and list the old
+   `ProductId` in `ClientPreviousProductIds`. Do the same in `CfgAppSwm.psd1` with `SWM.WorkflowClient.FileName`,
+   `ProductId` and `PreviousProductIds`. Each entry is uninstalled (`MsiPackage` with `Ensure = 'Absent'`) before the
+   new client is installed; the compilation fails when an entry is not a `{GUID}` or equals the new `ProductId`.
+3. Compile and apply `CfgAppSwm` on the SWM server, then install the Workflow Manager update on it, restart if asked
+   and run **Upgrade Workflow Manager Farm**. These steps stay manual: the update is not an MSI and the farm upgrade
+   is a wizard action.
+4. Compile and apply `CfgAppSps` on the SharePoint servers. The farm registration (`SPWorkflowService`) is not
+   refreshed: it only compares `HostUri`, which does not change with a client update.
+5. When every server is updated, remove the `PreviousProductIds` entries. Leaving them is harmless (an uninstall of
+   a product that is no longer installed does nothing) but they would uninstall that version again if it were
+   ever re-installed.
+
+Microsoft does not state an order between the SharePoint servers and the SWM server; the order above puts the SWM
+server first because its update requires the new client. The SWM server installer (`WorkflowServer`) is not part of
+this procedure.
+
 ## Error handling
 
 - The compile script wraps everything in a `try { … } catch { … }` that

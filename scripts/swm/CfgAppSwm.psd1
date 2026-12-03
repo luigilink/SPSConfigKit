@@ -88,6 +88,10 @@
       WorkflowClient      = @{
         FileName  = 'sharepointworkflowmanagerclient_x64.msi'
         ProductId = '{CE257EBF-44F7-4CDD-8AB5-08DDE86FE024}'
+        # Optional. When moving to a newer client MSI, set FileName / ProductId to the new MSI and list the ProductId of
+        # every client version to remove here: it is uninstalled before the new one is installed. Remove the entries
+        # once the server is updated. See the wiki (Updating the Workflow Manager Client).
+        # PreviousProductIds = @('{00000000-0000-0000-0000-000000000000}')
       }
       WorkflowServer      = @{
         FileName  = 'sharepointworkflowmanager.msi'

@@ -182,6 +182,8 @@ BeforeDiscovery {
     @{ Id = 'oos-allservers'; Title = 'an Office Online Server node missing from OOS.AllServers'; Message = '*NonNodeData.OOS.AllServers is missing IsOOSServer node(s): OOS1*' }
     @{ Id = 'workflow-missing-setting'; Title = 'Workflow enabled with a missing setting'; Message = '*Workflow is enabled but these settings are missing: ClientProductId*' }
     @{ Id = 'workflow-http'; Title = 'an http Workflow host URI without AllowOAuthHttp'; Message = '*Workflow.HostUri uses http*AllowOAuthHttp*' }
+    @{ Id = 'workflow-previous-invalid'; Title = 'a Workflow previous client ProductId that is not a GUID'; Message = "*ClientPreviousProductIds must be MSI ProductIds*'not-a-guid'*" }
+    @{ Id = 'workflow-previous-current'; Title = 'a Workflow previous client ProductId equal to the new one'; Message = '*ClientPreviousProductIds must not contain ClientProductId*' }
     @{ Id = 'ca-cert-missing'; Title = 'HTTPS Central Administration without the SharePointAdminCert certificate'; Message = "*no ADC certificate named 'SharePointAdminCert'*" }
     @{ Id = 'sql-trust-cert-missing'; Title = 'a SQL trust certificate that is not an ADC certificate'; Message = "*no ADC certificate named 'MissingCert'*" }
     @{ Id = 'sync-account'; Title = 'a user profile sync account that is not in the DOMAIN\user form'; Message = "*SyncAccount 'DscPullCert' resolves to UserName 'DscPullCert'*" }
@@ -254,6 +256,13 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       return (Edit-Text $Text '(?ms)(Workflow[ \t]*=[ \t]*@\{[ \t]*\n(?:[ \t]*#[^\n]*\n)*[ \t]*Enabled[ \t]*=[ \t]*)\$false' '{G1}$true')
     }
 
+    # Enables the Workflow block and declares the previous client ProductIds (a commented example in the shipped psd1).
+    function Set-SpsWorkflowPreviousClient {
+      param([string] $Text, [string] $Value)
+      $Text = Enable-SpsWorkflow -Text $Text
+      return (Edit-Text $Text "(?m)^([ \t]*)#[ \t]*ClientPreviousProductIds[ \t]*=[ \t]*@\([^\r\n]*\)" ('{G1}ClientPreviousProductIds = ' + $Value))
+    }
+
     # Compiles an invalid variant: whether it threw, the message, and the node MOFs left behind.
     function Invoke-SpsFailure {
       param([string] $Name, [scriptblock] $Transform)
@@ -285,6 +294,8 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
         param([string] $Text)
         Edit-Text (Enable-SpsWorkflow -Text $Text) "(?m)^([ \t]*HostUri[ \t]*=[ \t]*')https:" '{G1}http:'
       }
+      'workflow-previous-invalid' = { param([string] $Text) Set-SpsWorkflowPreviousClient -Text $Text -Value "@('not-a-guid')" }
+      'workflow-previous-current' = { param([string] $Text) Set-SpsWorkflowPreviousClient -Text $Text -Value "@('{CE257EBF-44F7-4CDD-8AB5-08DDE86FE024}')" }
       'ca-cert-missing'          = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*Name[ \t]*=[ \t]*)'SharePointAdminCert'" "{G1}'RenamedAdminCert'" }
       'sql-trust-cert-missing'   = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*CertificateName[ \t]*=[ \t]*)'SQLServerCert'" "{G1}'MissingCert'" }
       'sync-account'             = { param([string] $Text) Edit-Text $Text "(?m)^([ \t]*SyncAccount[ \t]*=[ \t]*)'ADSYNC'" "{G1}'DscPullCert'" }
@@ -629,6 +640,39 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
 
     It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
       $dangling = @(Get-DanglingDependsOn -Resource $script:Wf[$_].Resources)
+      $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
+    }
+  }
+
+  Context 'Workflow Manager client update (#116)' {
+    BeforeAll {
+      $folder = Invoke-SpsCompile -Name 'workflow-update' -Transform {
+        param([string] $Text)
+        Set-SpsWorkflowPreviousClient -Text $Text -Value "@('{11111111-1111-1111-1111-111111111111}', '{22222222-2222-2222-2222-222222222222}')"
+      }
+      $script:WfUpdate = Read-SpsMof -Folder $folder
+    }
+
+    It 'uninstalls every previous client from the copied MSI before installing the new one: <_>' -ForEach 'APP1', 'WFE1', 'SCH1' {
+      $install = Get-SpsResource -Mof $script:WfUpdate -NodeName $_ -Id '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
+      $expected = @{ 1 = '{11111111-1111-1111-1111-111111111111}'; 2 = '{22222222-2222-2222-2222-222222222222}' }
+      foreach ($index in 1, 2) {
+        $remove = Get-SpsResource -Mof $script:WfUpdate -NodeName $_ -Id "[MsiPackage]APPLICATION_SpsWorkflowClientRemove$index"
+        Get-MofValue -Block $remove.Text -Name 'Ensure' | Should -Be 'Absent'
+        Get-MofValue -Block $remove.Text -Name 'ProductId' | Should -Be $expected[$index]
+        Get-MofValue -Block $remove.Text -Name 'Path' | Should -Be (Get-MofValue -Block $install.Text -Name 'Path')
+        $remove.DependsOn | Should -Contain '[File]APPLICATION_SpsWorkflowClientGetSources'
+        $install.DependsOn | Should -Contain "[MsiPackage]APPLICATION_SpsWorkflowClientRemove$index"
+      }
+      Get-MofValue -Block $install.Text -Name 'Ensure' | Should -Be 'Present'
+    }
+
+    It 'adds no uninstall resource without a previous ProductId (shipped defaults)' {
+      $script:Wf['APP1'].Ids | Should -Not -Contain '[MsiPackage]APPLICATION_SpsWorkflowClientRemove1'
+    }
+
+    It 'has no DependsOn pointing to a resource missing from the MOF of <_>' -ForEach 'APP1', 'WFE1', 'SCH1', 'OOS1' {
+      $dangling = @(Get-DanglingDependsOn -Resource $script:WfUpdate[$_].Resources)
       $dangling.Count | Should -Be 0 -Because ('dangling DependsOn: ' + ($dangling -join ', '))
     }
   }

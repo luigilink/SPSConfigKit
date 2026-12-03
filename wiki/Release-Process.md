@@ -2,8 +2,10 @@
 
 This page documents how to ship a new version of SPSConfigKit. SPSConfigKit is a
 script kit with **no in-repo version field** — a release is defined entirely by a
-`v*` git tag, the `CHANGELOG.md` entry and `RELEASE-NOTES.md`. Pushing the tag
-triggers the GitHub release workflow (`.github/workflows/release.yml`).
+`v*` git tag, the detailed `CHANGELOG.md` entry and a short release summary in
+`RELEASE-NOTES.md`. `CHANGELOG.md` is the single source of truth for the detailed
+list of changes. Pushing the tag triggers the GitHub release workflow
+(`.github/workflows/release.yml`).
 
 ## Versioning policy
 
@@ -39,9 +41,27 @@ PRs have somewhere to write to:
 ### 2. Replace `RELEASE-NOTES.md`
 
 `RELEASE-NOTES.md` is used **verbatim** as the body of the GitHub Release. It
-must contain **only the section of the version being released** (no
-`[Unreleased]` header, no stacked history) plus the trailing `## Changelog`
-pointer.
+must stay light: a short summary of the version being released (a few lines),
+plus any upgrade note that really needs attention and the trailing
+`## Changelog` pointer. Do not copy the detailed Added / Changed / Fixed lists
+from `CHANGELOG.md`, include an `[Unreleased]` header or stack release history.
+
+Use an **absolute URL** for the changelog pointer: a relative link does not
+resolve correctly from a GitHub Release body. Prefer a link pinned to the tag
+being released, and update the version and tag in this example for each release:
+
+```markdown
+# SPSConfigKit - Release Notes
+
+## [1.8.0] - 2026-MM-DD
+
+A short summary of the main changes in this release.
+
+## Changelog
+
+See the [change log](https://github.com/luigilink/SPSConfigKit/blob/v1.8.0/CHANGELOG.md)
+for the full list of changes.
+```
 
 ### 3. Validate
 
@@ -111,6 +131,7 @@ package. The same convention is used by the other luigilink projects.
 | `tests/Invoke-ConfigDataTest.ps1` + `tests/ConfigData.Tests.ps1` | Structural validation of a `Cfg*.psd1` against `Secrets.psd1` (driver + parameterised suite). |
 | `tests/Invoke-MofEncryptionTest.ps1` + `tests/MofEncryption.Tests.ps1` | Fails when a compiled MOF carries a clear-text credential (driver + parameterised suite). |
 | `tests/CfgAppSps.Tests.ps1`, `tests/EdgeAuthAllowlist.Tests.ps1`, `tests/SearchTopology.Tests.ps1` | Static / behavioural regression guards on `scripts/sps/CfgAppSps.ps1`. They take no parameter. |
+| `tests/SPSDscDashboard.Tests.ps1` | Tests of `scripts/dashboard/SPSDscDashboard.ps1`, the compliance dashboard (see below). Takes no parameter and runs on any platform. |
 | `tests/CfgAppSql.Compile.Tests.ps1`, `tests/CfgAppSwm.Compile.Tests.ps1`, `tests/CfgAppPull.Compile.Tests.ps1`, `tests/CfgAppPdc.Compile.Tests.ps1`, `tests/CfgAppSps.Compile.Tests.ps1` | Compile `scripts/sql/CfgAppSql.ps1`, `scripts/swm/CfgAppSwm.ps1`, `scripts/pull/CfgAppPull.ps1`, `scripts/pdc/CfgAppPdc.ps1` and `scripts/sps/CfgAppSps.ps1`, then check the generated MOF (see below). |
 | `tests/CompileTestHelpers.ps1` | Helpers shared by the `*.Compile.Tests.ps1` suites (throw-away certificates, dummy secrets, patched `.psd1`, in-process compilation, MOF parser). Not a test. |
 
@@ -158,6 +179,62 @@ PSScriptAnalyzer is not part of the workflow yet.
 > yourself before compiling (see [Configuration](Configuration)). The SharePoint
 > configuration has its own compilation test, which compiles the shipped file
 > as it is, placeholder product key included (see `CfgAppSps` below).
+
+### The dashboard tests
+
+`tests/SPSDscDashboard.Tests.ps1` tests `scripts/dashboard/SPSDscDashboard.ps1`
+without a pull server, a Scheduled Task or administrator rights, so it runs in
+the `test` and `test-ps51` jobs and on a workstation. The script runs its
+action at the bottom of the file and cannot be dot-sourced: the test reads the
+script with the PowerShell parser, loads its functions and tests them one by
+one, then also runs the script itself in a child process (the same PowerShell
+host as the tests) on `scripts/dashboard/samples/mock-data.json`.
+
+- **Helpers**: `Get-SettingValue` (a setting that is `0` or empty is kept, not
+  replaced by the default), `ConvertTo-HtmlText` (the ampersand is encoded
+  first, so nothing is encoded twice), `Format-DscTimestamp` (a dash for no
+  value, the 1899 sentinel date, any date before 2000 and invalid text),
+  `Format-DscError` (message and code of a JSON error entry, plain text
+  unescaped) and `ConvertFrom-DscStatusData` (the array holding one JSON string
+  of the pull server, and the doubly encoded variant).
+- **`ConvertTo-NodeCompliance`**: Unresponsive (no report, or only
+  `LocalConfigurationManager` reports), Compliant, NonCompliant (the state of a
+  resource comes from the list it was reported in, and a resource present in both
+  lists counts once, as drifted), Failed (a `Failure` status, or errors in the
+  report), Stale (a report with no resource is never shown as compliant), the
+  latest report chosen by start time whatever the order, the last completed
+  report kept while a newer check is in progress, and the expected state of each
+  of the five nodes of the mock data.
+- **`ConvertTo-DashboardHtml`**: counts and percentage, order of the rows
+  (Failed, then drifted, then compliant), drift ratio, the empty farm, the kit
+  version shown only when set, and the HTML is **self-contained** (no external
+  script, stylesheet or URL) and **encoded**: a node name, an error or a heading
+  containing markup never reaches the page as markup.
+- **`Get-DscNodeData`** and **`Invoke-DscPullApi`** with the web call mocked:
+  the manifest entries read (an unreadable file and an entry without `AgentId`
+  are skipped with a warning), the keyed `Nodes(AgentId='...')/Reports` URL, the
+  `MaxReportsPerNode` cap on the newest reports, a node kept with no report when
+  the pull server fails for it, the error messages, and the headers and the
+  `-SkipCertificateCheck` switch of the REST call (PowerShell 7 only; Windows
+  PowerShell 5.1 uses a process-wide certificate callback that the test does not
+  install).
+- **`Invoke-DashboardGenerate`** with live data, where the reports are a
+  hashtable keyed by agent id (the mock file gives an object instead, so the
+  script run below does not cover that path).
+- **`SPSDscDashboard.psd1`**: the shipped file declares every documented
+  setting, and the script reads exactly the keys of the file (a setting that the
+  script ignores, or that the script expects and the file lacks, fails the test).
+- **The script run**: the shipped `.psd1` with only `MockDataPath` and
+  `OutputPath` changed produces the HTML file as UTF-8 with BOM; the title is
+  encoded; a refresh interval under 30 minutes is refused and 30 accepted; a
+  missing settings file, a missing mock file, no node source and an unknown
+  action fail with a clear message.
+- **`-Action Install` / `Uninstall`**: outside an elevated Windows session they
+  must fail. In an elevated Windows session (the CI runner) `Install -WhatIf`
+  must register nothing and `Uninstall` must report that the task does not
+  exist; the manifest path of that test is a UNC path, so no folder and no SMB
+  share is created. The real registration of the task and the SMB share are not
+  tested.
 
 ### The compilation tests
 

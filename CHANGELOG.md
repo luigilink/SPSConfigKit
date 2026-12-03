@@ -5,18 +5,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Compile the `Cfg*.ps1` configurations on a machine that does not have the drives of the target node (#132)
-  - `CfgAppSql`, `CfgAppSwm`, `CfgAppPull` and `CfgAppSps` built the paths of the target node (`<Data drive>\SoftwarePackages`,
-    log folders, installer paths, generated SQL files, share folder) with `Join-Path`, which throws
-    `Cannot find drive` when the drive letter of the `NonNodeData.Disks` does not exist where the MOF is compiled
-    (a workstation or a build agent without `F:` / `G:`). These paths are only strings written into the MOF: they are
-    now built by a small string-only `Join-NodePath` function, and the generated MOF is unchanged.
-  - The compilation tests keep the shipped drive letters (only the pull server test still uses the system drive, because
-    it reads the certificate from the Data drive while compiling) and now check that data paths are on `F:` and log
-    paths on `G:`.
-
 ### Added
 
 - Update path for the SharePoint Workflow Manager Client MSI (#116)
@@ -30,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New wiki procedure "Updating the SharePoint Workflow Manager Client" in Usage. The SWM server update and the
     `Upgrade Workflow Manager Farm` step remain manual, and the procedure has not been verified on a real farm.
   - `tests/CfgAppSps.Compile.Tests.ps1` checks the uninstall resources and their order, and two invalid entries.
+
+- Add Pester tests for the compliance dashboard `scripts/dashboard/SPSDscDashboard.ps1` in the CI (#147)
+  - New `tests/SPSDscDashboard.Tests.ps1`, run by the `test` and `test-ps51` jobs and on any platform: it loads the
+    functions of the script from its syntax tree (the script runs its action when executed) and checks the
+    helpers, the compliance of a node (Unresponsive, Compliant, NonCompliant, Failed, Stale, latest and in-progress
+    reports), the generated HTML (counts, order, self-contained, encoded node names / errors / heading), the
+    reading of the node manifest with the pull server mocked, the consistency between `SPSDscDashboard.psd1` and the
+    keys the script reads, and the script itself on `samples/mock-data.json` (HTML file as UTF-8 with BOM, settings
+    validation and error messages, `Install -WhatIf` and `Uninstall` on the elevated CI runner).
 
 - Check that `CfgAppSps` refuses an invalid configuration in the CI, last step (#141)
   - `tests/CfgAppSps.Compile.Tests.ps1` now compiles seventeen invalid variants of the shipped `CfgAppSps.psd1` and
@@ -136,7 +133,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     no longer depends on each contributor's `core.autocrlf`. `CfgAppPull.ps1` and `CfgAppPull.psd1`, the only two
     files committed with CRLF, are renormalized: only their line endings change, not their content.
 
+- Lighten `RELEASE-NOTES.md` in the release process and rely on `CHANGELOG.md` (#149)
+  - Step 2 of `wiki/Release-Process.md` no longer asks to copy the released `CHANGELOG.md` section into
+    `RELEASE-NOTES.md`, which is the body of the GitHub Release. It keeps a short summary, any upgrade note that
+    needs attention and the `## Changelog` pointer, and `CHANGELOG.md` stays the single source of truth.
+    The pointer must be an absolute URL, ideally pinned to the release tag, because a relative link does not
+    resolve from a GitHub Release body. The introduction of the page is updated accordingly. Documentation only:
+    the release workflow and the rest of the process are unchanged.
+
 ### Fixed
+
+- Report the number of reports of a node in the dashboard with Windows PowerShell 5.1 (#147)
+  - `ConvertTo-NodeCompliance` in `SPSDscDashboard.ps1` read `.Count` on a single report object, which Windows
+    PowerShell 5.1 does not support: `ReportCount` was empty for a node with exactly one report. The report list is
+    now counted as an array. Found by the new dashboard tests, the rendered HTML does not show this value.
+
+- Compile the `Cfg*.ps1` configurations on a machine that does not have the drives of the target node (#132)
+  - `CfgAppSql`, `CfgAppSwm`, `CfgAppPull` and `CfgAppSps` built the paths of the target node (`<Data drive>\SoftwarePackages`,
+    log folders, installer paths, generated SQL files, share folder) with `Join-Path`, which throws
+    `Cannot find drive` when the drive letter of the `NonNodeData.Disks` does not exist where the MOF is compiled
+    (a workstation or a build agent without `F:` / `G:`). These paths are only strings written into the MOF: they are
+    now built by a small string-only `Join-NodePath` function, and the generated MOF is unchanged.
+  - The compilation tests keep the shipped drive letters (only the pull server test still uses the system drive, because
+    it reads the certificate from the Data drive while compiling) and now check that data paths are on `F:` and log
+    paths on `G:`.
 
 - Make the Edge policy GPO of `CfgAppPdc` wait for the domain controller (#131)
   - `ConfigureEdgePolicies` (`Get-ADDomain`, `New-GPO`, `New-GPLink`) had no dependency, so DSC could run it

@@ -5,6 +5,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Copy the installers again when a file of the same name changed on the share (#158)
+  - Updating the SharePoint Workflow Manager Client on the lab uninstalled the old client, then failed to
+    install the new one: the new MSI has the same file name as the old one, and the `File` resource that copies it
+    has `MatchSource` but no `Checksum`, so DSC compared file names only and kept the old file on the node. The
+    failed install then put the old client back. `Checksum = 'modifiedDate'` and `Force = $true` are now set on the
+    three `File` resources that lacked them: `MIDDLEWARE_SWMGetSources` (`CfgAppSwm`),
+    `APPLICATION_SpsWorkflowClientGetSources` and `APPLICATION_OOSGetSources` (`CfgAppSps`), as the SharePoint and
+    SQL sources already had. The compile tests check the three. After this change, a replaced installer is copied
+    on the next apply; a node that kept an old file is fixed by the first apply of the new MOF. Not applied on the
+    lab yet.
+
 ## [1.11.0] - 2026-12-03
 
 ### Changed

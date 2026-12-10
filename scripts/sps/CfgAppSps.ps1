@@ -670,6 +670,8 @@ try {
           Ensure          = 'Present'
           Credential      = $SETUP
           MatchSource     = $true
+          Force           = $true
+          Checksum        = 'modifiedDate'
         }
         # Microsoft requires the previous client to be uninstalled before the new one is installed (the ProductId
         # changes with every version, so MsiPackage cannot upgrade in place).
@@ -1808,6 +1810,8 @@ try {
         Recurse         = $true
         Credential      = $SETUP
         MatchSource     = $true
+        Force           = $true
+        Checksum        = 'modifiedDate'
       }
       Log APPLICATION_OOSGetSources_Completed {
         #The message below gets written to the Microsoft-Windows-Desired State Configuration/Analytic log

@@ -399,6 +399,8 @@ try {
         Recurse         = $true
         Credential      = $SETUP
         MatchSource     = $true
+        Force           = $true
+        Checksum        = 'modifiedDate'
         DependsOn       = '[Group]MIDDLEWARE_AddSWMAccountsToAdminGroup'
       }
       Log MIDDLEWARE_SWMGetSources_Completed {

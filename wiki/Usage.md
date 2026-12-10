@@ -242,7 +242,10 @@ in the Workflow Manager Configuration Wizard. The kit automates the client steps
 
 1. Copy the new client MSI to `<SourcePath>\SWM\BIN` and read its `ProductCode` in the MSI `Property` table: this
    GUID is the value DSC calls `ProductId` (`ClientProductId` in `CfgAppSps.psd1`, `WorkflowClient.ProductId` in
-   `CfgAppSwm.psd1`). The `ProductId` of the installed client is the current value of these settings.
+   `CfgAppSwm.psd1`). The `ProductId` of the installed client is the current value of these settings. The new MSI
+   keeps the same file name: the nodes copy it again because the `File` resources compare the modified date. Before
+   the fix of #158 they compared names only and kept the old MSI; with an older kit, delete the old MSI on the nodes
+   or copy the new one by hand.
 2. In `CfgAppSps.psd1`, set `SharePoint.Workflow.ClientFileName` and `ClientProductId` to the new MSI and list the old
    `ProductId` in `ClientPreviousProductIds`. Do the same in `CfgAppSwm.psd1` with `SWM.WorkflowClient.FileName`,
    `ProductId` and `PreviousProductIds`. Each entry is uninstalled (`MsiPackage` with `Ensure = 'Absent'`) before the

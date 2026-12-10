@@ -477,6 +477,12 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $script:Mof['SCH1'].Ids | Should -Not -Contain '[WaitForAll]PROCESS_SpsWaitForSearchNodesJoin'
     }
 
+    It 'copies the Office Online Server sources again when a file of the same name changed on the share (#158)' {
+      $sources = Get-SpsResource -Mof $script:Mof -NodeName 'OOS1' -Id '[File]APPLICATION_OOSGetSources'
+      Get-MofValue -Block $sources.Text -Name 'Checksum' | Should -Be 'modifiedDate'
+      Get-MofValue -Block $sources.Text -Name 'Force' | Should -Be 'True'
+    }
+
     It 'installs, patches and imports the certificate of Office Online Server before creating its farm' {
       $dependsOn = @{}
       foreach ($resource in $script:Mof['OOS1'].Resources) { $dependsOn[$resource.Id] = $resource.DependsOn }
@@ -600,6 +606,8 @@ Describe 'CfgAppSps compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       Get-MofValue -Block $file.Text -Name 'SourcePath' | Should -Be ($script:Env.Share + '\SWM\BIN\sharepointworkflowmanagerclient_x64.msi')
       Get-MofValue -Block $file.Text -Name 'DestinationPath' | Should -Be 'F:\SoftwarePackages\SWM\BIN\sharepointworkflowmanagerclient_x64.msi'
       Get-MofValue -Block $file.Text -Name 'Ensure' | Should -Be 'Present'
+      Get-MofValue -Block $file.Text -Name 'Checksum' | Should -Be 'modifiedDate' -Because 'without a checksum DSC compares file names only and keeps an old MSI (#158)'
+      Get-MofValue -Block $file.Text -Name 'Force' | Should -Be 'True'
       $msi = Get-SpsResource -Mof $script:Wf -NodeName $_ -Id '[MsiPackage]APPLICATION_SpsWorkflowClientInstall'
       Get-MofValue -Block $msi.Text -Name 'Path' | Should -Be (Get-MofValue -Block $file.Text -Name 'DestinationPath') -Because 'the MSI must be installed from the file that was copied'
       Get-MofValue -Block $msi.Text -Name 'Ensure' | Should -Be 'Present'

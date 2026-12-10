@@ -140,6 +140,16 @@ Describe 'CfgAppSwm compilation' -Tag 'Compile' -Skip:($null -ne $skipCompile) {
       $block = { param($Id) ($script:Resources | Where-Object { $_.Id -eq $Id }).Text }
       Get-MofValue -Block (& $block '[File]MIDDLEWARE_SWMGetSources') -Name 'DestinationPath' | Should -Be 'F:\SoftwarePackages\SWM'
       Get-MofValue -Block (& $block '[File]MIDDLEWARE_SWMLogFolder') -Name 'DestinationPath' | Should -Be 'G:\LOGS\SWM'
+    }
+
+    It 'copies the installers again when a file of the same name changed on the share (#158)' {
+      $sources = ($script:Resources | Where-Object { $_.Id -eq '[File]MIDDLEWARE_SWMGetSources' }).Text
+      Get-MofValue -Block $sources -Name 'Checksum' | Should -Be 'modifiedDate' -Because 'without a checksum DSC compares file names only and keeps an old MSI'
+      Get-MofValue -Block $sources -Name 'Force' | Should -Be 'True'
+    }
+
+    It 'installs the client from the copied file' {
+      $block = { param($Id) ($script:Resources | Where-Object { $_.Id -eq $Id }).Text }
       $client = & $block '[MsiPackage]MIDDLEWARE_SWMInstallClient'
       Get-MofValue -Block $client -Name 'Path' | Should -Be 'F:\SoftwarePackages\SWM\BIN\sharepointworkflowmanagerclient_x64.msi'
       Get-MofValue -Block $client -Name 'LogPath' | Should -Be 'G:\LOGS\SWM\SWMClientInstall.log'
